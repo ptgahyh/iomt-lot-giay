@@ -34,11 +34,16 @@ static const uint8_t NET_KEY[16] = {0x2B, 0x7E, 0x15, 0x16, 0x28, 0xAE, 0xD2, 0x
 // giây giữa 2 gói DATA. Demo dùng 15. Gateway đổi được bằng lệnh SET_PERIOD.
 
 // ----------------------------------------------------------------- chân (mạch lót giày của Tuấn Nghĩa)
-// 6 FSR: VP, VN, D34, D35, D32, D33. Tất cả là ADC1 nên đọc được cả khi bật Wi-Fi.
-// THỨ TỰ phải là: gót trái, má trong trái, má ngoài trái, gót phải, má trong phải, má ngoài phải.
-// Chưa biết dây nào đi tới cảm biến nào: đè tay lên từng cảm biến, xem cột nào ở dòng "# F"
-// đổi, rồi sắp lại mảng này cho đúng thứ tự.
-static const int FSR_PINS[6] = {36, 39, 34, 35, 32, 33};
+// 6 FSR, tất cả là ADC1 nên đọc được cả khi bật Wi-Fi.
+// THỨ TỰ: gót trái, má trong trái, má ngoài trái, gót phải, má trong phải, má ngoài phải.
+// Chân đã đo trên mạch thật (07/12/2026): gót T = D32, má trong T = VP (36), má ngoài T = D34,
+// gót P = D33, má trong P = D35, má ngoài P = VN (39).
+static const int FSR_PINS[6] = {32, 36, 34, 33, 35, 39};
+
+// Ngưỡng đếm bước cho mạch này (điện trở kéo xuống 180 Ω). Đo ngày 07/12/2026 khi đứng, thang 0..4095:
+// gót chạm đất 1480..2180, gót nhấc lên hoặc không ai mang 0..35. Mới đo lúc đứng, chưa đo lúc đi bộ.
+#define GAIT_HEEL_ON 800
+#define GAIT_HEEL_OFF 300
 
 // Ra-02 (SX1278). Giống ESP32 cầu nối của gateway.
 #define PIN_NSS 5

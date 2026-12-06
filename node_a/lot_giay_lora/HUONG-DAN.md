@@ -22,7 +22,7 @@ Sketch `lot_giay_lora.ino` là firmware đầy đủ của node A: đọc 6 cả
 | RST | D14 |
 | DIO0 | D26 |
 
-6 cảm biến lực: VP (36), VN (39), D34, D35, D32, D33. MPU6050 (nếu có): SDA D21, SCL D22, VCC 3V3.
+6 cảm biến lực: gót T D32, má trong T VP (36), má ngoài T D34, gót P D33, má trong P D35, má ngoài P VN (39). MPU6050 (nếu có): SDA D21, SCL D22, VCC 3V3.
 
 **Gắn ăng-ten trước khi cấp điện.**
 
@@ -43,8 +43,8 @@ Sketch `lot_giay_lora.ino` là firmware đầy đủ của node A: đọc 6 cả
 
 ## Việc phải làm trên mạch thật
 
-1. **Xếp đúng thứ tự cảm biến.** `FSR_PINS` trong `cau_hinh.h` phải theo thứ tự: gót trái, má trong trái, má ngoài trái, gót phải, má trong phải, má ngoài phải. Đè từng cảm biến, ghi lại cột nào đổi, rồi sắp lại mảng.
-2. **Chỉnh ngưỡng.** `GAIT_NO_LOAD`, `GAIT_HEEL_ON`, `GAIT_HEEL_OFF` trong `gait.h` là số đoán. Xem số ở dòng `# F` lúc đứng và lúc nhấc chân rồi đặt lại. Số bước đếm sai thì gần như chắc chắn do ngưỡng gót.
+1. **Thứ tự cảm biến đã xếp theo kết quả đo** (07/12/2026): `FSR_PINS` trong `cau_hinh.h` theo thứ tự gót trái, má trong trái, má ngoài trái, gót phải, má trong phải, má ngoài phải. Khi có mạch khác thì đè từng cảm biến, ghi lại cột nào đổi ở dòng `# F`, rồi sắp lại mảng.
+2. **Chỉnh ngưỡng.** `GAIT_HEEL_ON` và `GAIT_HEEL_OFF` đã đặt trong `cau_hinh.h` theo số đo lúc đứng (07/12/2026), cần kiểm lại khi đi bộ. `GAIT_NO_LOAD` trong `gait.h` vẫn là số đoán (300, nhiễu đo được dưới 100). Xem số ở dòng `# F` lúc đứng và lúc nhấc chân rồi đặt lại. Số bước đếm sai thì gần như chắc chắn do ngưỡng gót.
 3. **Kiểm tra nhịp lấy mẫu.** Dòng `# DATA ... 12000 mau` với chu kỳ 60 s nghĩa là đúng 200 mẫu/giây.
 
 ## Chạy cùng gateway
