@@ -4,9 +4,11 @@ Môn IoT trong y tế, nhóm 4 người.
 
 ```
 lót giày (ESP32 + 6 FSR + MPU6050) ──LoRa 433──┐
-kẹp tay  (ESP32 + MAX30102) ───────Wi-Fi/MQTT──┼──> laptop gateway ──> ThingsBoard
-giường   (STM32 + HX711, hoặc giả lập) ─RS-485─┘     (Python, SQLite)
+kẹp tay  (ESP32 + MAX30102) ───────Wi-Fi/MQTT──┼──> gateway ESP32 ──> ThingsBoard
+giường   (STM32 + HX711, hoặc giả lập) ─RS-485─┘
 ```
+
+**Gateway chạy trên 1 con ESP32** (`gateway_esp32/`, 10 node), thay cho Raspberry Pi. Bản Python trên laptop (`gateway/`) vẫn giữ để chạy bộ giả lập không cần phần cứng.
 
 ## Thư mục
 
@@ -15,8 +17,9 @@ giường   (STM32 + HX711, hoặc giả lập) ─RS-485─┘     (Python, SQL
 | `node_a/` | TV1 | Lót giày LoRa. Đã có sẵn `iomt_packet.h` (đóng gói + MIC, đã kiểm tra khớp từng byte với gateway) |
 | `node_b/` | TV3 | Kẹp tay Wi-Fi/MQTT |
 | `node_c/` | TV4 | Giường RS-485/Modbus |
-| `gateway/` | TV2 | Chương trình gateway Python + firmware ESP32 cầu nối LoRa + cấu hình Mosquitto |
-| `sim/` | cả nhóm | Bộ giả lập: cầu nối LoRa + 12 lót giày, kẹp tay MQTT, giường Modbus |
+| `gateway_esp32/` | TV2 | **Gateway ESP32**: LoRa + broker MQTT + Modbus + chấm điểm + ThingsBoard. Xem `gateway_esp32/README.md` |
+| `gateway/` | TV2 | Bản gateway Python cũ (laptop) + firmware ESP32 cầu nối LoRa + cấu hình Mosquitto |
+| `sim/` | cả nhóm | Bộ giả lập: cầu nối LoRa + 12 lót giày, kẹp tay MQTT, giường Modbus; `sim/node_gia_lora/` là 1 ESP32 phát thay 5 lót giày |
 | `docs/` | cả nhóm | **`protocol.md` là bản thỏa thuận giữa các node và gateway**, `test_vectors.md` là các gói mẫu, `ket_qua_thu_nghiem.md` là kết quả thử trên bộ giả lập |
 
 ## Chạy thử toàn hệ thống trên 1 laptop, không cần phần cứng

@@ -121,7 +121,8 @@ laptop -> ESP32:  TX 810101000000B7C0707A          (hex liền, không dấu cá
 | `iomt/wrist/<id>/cmd` | gw → kẹp tay | `{"seq":3,"cmd":"buzzer_on","arg":5}` |
 | `iomt/wrist/<id>/ack` | kẹp tay → gw | `{"seq":3,"ok":true}` |
 
-- Cấu hình broker: `gateway/mosquitto/`. Đã thử trên máy: sai mật khẩu bị từ chối, kẹp tay 21 không ghi được vào topic của 22 và không đọc được lệnh của 22.
+- Gateway ESP32 (`gateway_esp32/`): kẹp tay nối Wi-Fi `IoMT-GW` của gateway, broker ở `192.168.4.1:1883`, chạy ngay trên gateway. Client id phải bắt đầu bằng `wrist<id>`. Topic và JSON không đổi.
+- Cấu hình broker khi dùng gateway Python trên laptop: `gateway/mosquitto/`. Đã thử trên máy: sai mật khẩu bị từ chối, kẹp tay 21 không ghi được vào topic của 22 và không đọc được lệnh của 22.
 - Mỗi kẹp tay đăng nhập với **username = id** (ví dụ `21`), mỗi máy một mật khẩu riêng.
 - Gateway đăng nhập bằng user `gateway`.
 

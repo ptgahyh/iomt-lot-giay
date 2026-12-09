@@ -1,6 +1,7 @@
 # Bí mật: KHÔNG BAO GIỜ đẩy lên GitHub
 config.toml
 keys.h
+bi_mat.h
 .env
 passwd
 *.pem

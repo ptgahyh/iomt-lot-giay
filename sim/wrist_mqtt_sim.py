@@ -2,6 +2,7 @@
 
     python sim/wrist_mqtt_sim.py -c gateway/config.toml --period 5
     python sim/wrist_mqtt_sim.py -c gateway/config.toml --skip-first --low-spo2 0.1
+    python sim/wrist_mqtt_sim.py --host 192.168.4.1 --ids 22 23 --password pw{id}   # gateway ESP32
 
 Mỗi kẹp tay: gửi <prefix>/<id>/telemetry, nghe <prefix>/<id>/cmd, trả <prefix>/<id>/ack.
 Khi Mosquitto bật mật khẩu, mỗi kẹp tay đăng nhập với username = id (xem gateway/mosquitto/).
@@ -49,13 +50,20 @@ def main() -> None:
     ap.add_argument("--period", type=float, default=5.0)
     ap.add_argument("--skip-first", action="store_true", help="bỏ kẹp tay đầu (đang dùng mạch thật)")
     ap.add_argument("--low-spo2", type=float, default=0.0, help="xác suất gửi SpO2 thấp")
-    ap.add_argument("--password", default=None, help="mật khẩu chung cho các kẹp tay giả")
+    ap.add_argument("--password", default=None,
+                    help="mật khẩu các kẹp tay giả; {id} được thay bằng id, vd. pw{id}")
+    ap.add_argument("--host", default=None, help="gateway ESP32: 192.168.4.1 (không cần -c)")
+    ap.add_argument("--ids", type=int, nargs="+", default=None, help="id kẹp tay giả, vd. 22 23")
     args = ap.parse_args()
-    cfg = load(args.config)
-    wrists = cfg.nodes_of("wrist")[1 if args.skip_first else 0:]
-    clients = {n.id: make_client(n.id, cfg.mqtt.topic_prefix, cfg.mqtt.host, cfg.mqtt.port,
-                                 args.password) for n in wrists}
-    print(f"{len(clients)} kẹp tay giả đang gửi tới {cfg.mqtt.host}:{cfg.mqtt.port}")
+    if args.host:                      # gateway ESP32: không đọc config.toml
+        prefix, host, port, ids = "iomt/wrist", args.host, 1883, args.ids or [22, 23]
+    else:
+        cfg = load(args.config)
+        prefix, host, port = cfg.mqtt.topic_prefix, cfg.mqtt.host, cfg.mqtt.port
+        ids = [n.id for n in cfg.nodes_of("wrist")[1 if args.skip_first else 0:]]
+    pw = (lambda i: args.password.replace("{id}", str(i))) if args.password is not None else (lambda i: None)
+    clients = {i: make_client(i, prefix, host, port, pw(i)) for i in ids}
+    print(f"{len(clients)} kẹp tay giả đang gửi tới {host}:{port}")
     fcnt = 0
     try:
         while True:
@@ -64,7 +72,7 @@ def main() -> None:
                 spo2 = random.randint(85, 89) if random.random() < args.low_spo2 else random.randint(95, 99)
                 msg = {"fcnt": fcnt, "hr": random.randint(65, 90), "spo2": spo2,
                        "finger": True, "batt": 80}
-                c.publish(f"{cfg.mqtt.topic_prefix}/{nid}/telemetry", json.dumps(msg), qos=1)
+                c.publish(f"{prefix}/{nid}/telemetry", json.dumps(msg), qos=1)
             time.sleep(args.period)
     except KeyboardInterrupt:
         pass
