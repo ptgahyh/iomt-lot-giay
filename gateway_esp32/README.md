@@ -131,6 +131,6 @@ Gateway chưa có giờ (chưa nối Internet) thì bỏ qua 2 luật "ban đêm
   - Lệnh RPC `blink 3` từ widget RPC debug terminal tới Kep tay 02: kẹp tay giả nhận lệnh, web nhận `{"ok":true,"detail":"kep tay xac nhan"}`.
   - Chưa thấy Lot giay 02/04/05 và Giuong 01 trên web (các node này chưa chạy). Cột State "Active" của ThingsBoard không phản ánh node có chạy hay không; xem thuộc tính `status`.
   - Đã sửa 3 lỗi khi thử: core 3.3.12 reset (assert `udp_new_ip_type`) nếu nối ThingsBoard lúc NTP đang tra DNS → chỉ nối sau khi có giờ; NTP bật lúc chưa có IP thì không bao giờ có giờ → bật khi có IP; router nhà từ chối lần nối Wi-Fi đầu (lỗi 202) và core thôi thử → gateway tự nối lại mỗi 15 s.
-  - **Cần sửa:** RAM trống giảm đều khi có ThingsBoard: 191 716 B (phút 1) → 182 080 B (phút 3) → 166 284 B (khoảng phút 12), khoảng 1,6 KB/phút. Chưa tìm nguyên nhân.
+  - RAM: bản đầu giảm đều 191 716 → 166 284 B trong 12 phút, vì ô hàng chờ cloud gửi xong vẫn giữ vùng nhớ cũ (`m.json = String()` của core không trả RAM). Đã sửa; đo lại 6 phút (phút 6–12, gửi 150 bản ghi): RAM trống đứng yên 184 044–185 848 B.
 - **Chưa thử:** chế độ tdma, kẹp tay thật, giường RS-485 (chưa có module 3,3 V).
 - **Lưu ý Wi-Fi:** khi gateway không tìm thấy Wi-Fi điện thoại, nó quét kênh liên tục, kẹp tay có thể rớt mạng. Không có Internet thì để `STA_SSID ""` trong `bi_mat.h` (hoặc xóa `bi_mat.h`).

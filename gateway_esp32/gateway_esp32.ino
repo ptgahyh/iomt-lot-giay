@@ -84,7 +84,7 @@ static void cloudFlush() {
     }
     if (!tb.publish(topic, body)) return;   // lỗi: giữ lại, lượt sau gửi tiếp
     cloudSent++;
-    m.json = String();
+    { String bo = std::move(m.json); }   // trả RAM; "m.json = String()" giữ lại vùng nhớ cũ trong ô
     cqHead = (cqHead + 1) % CLOUD_Q_LEN;
     cqCount--;
   }
