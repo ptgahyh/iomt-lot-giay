@@ -22,7 +22,7 @@
 #endif
 
 // ----------------------------------------------------------------- ThingsBoard
-#define TB_HOST "thingsboard.cloud"
+#define TB_HOST "eu.thingsboard.cloud"   // tài khoản nhóm đăng ký ở máy chủ EU
 #define TB_PORT 1883
 
 // ----------------------------------------------------------------- LoRa (docs/protocol.md mục 1 và 6)

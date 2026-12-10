@@ -315,8 +315,7 @@ void setup() {
   Serial.printf("# Wi-Fi kep tay: %s, gateway o %s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
   if (strlen(STA_SSID) && strcmp(STA_SSID, "ten-wifi") != 0) {
     WiFi.setAutoReconnect(true);
-    WiFi.begin(STA_SSID, STA_PASS);
-    configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");   // giờ Việt Nam
+    WiFi.begin(STA_SSID, STA_PASS);   // giờ NTP bật trong loop, khi Wi-Fi đã có IP
   } else {
     Serial.println("# chua dien STA_SSID: chay khong Internet, khong len ThingsBoard");
   }
@@ -345,8 +344,24 @@ void loop() {
   if (staUp != staWasUp) {
     staWasUp = staUp;
     Serial.printf("# Wi-Fi Internet: %s\n", staUp ? WiFi.localIP().toString().c_str() : "mat");
+    // Bật lấy giờ khi đã có IP. Bật lúc chưa có IP thì lần tra DNS đầu của NTP bị treo, không bao giờ có giờ.
+    if (staUp) configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");   // giờ Việt Nam
   }
-  if (staUp && strlen(TB_TOKEN)) {
+  // Router nhà có lúc từ chối lần nối đầu (lỗi 202) và core thôi tự nối lại: cứ 15 s chưa có mạng thì nối lại.
+  static uint32_t lastStaTry = 0;
+  if (!staUp && strlen(STA_SSID) && strcmp(STA_SSID, "ten-wifi") != 0 && millis() - lastStaTry >= 15000) {
+    lastStaTry = millis();
+    WiFi.disconnect();
+    WiFi.begin(STA_SSID, STA_PASS);
+  }
+  static bool timeWasKnown = false;
+  if (!timeWasKnown && timeKnown()) {
+    timeWasKnown = true;
+    Serial.println("# da co gio NTP");
+  }
+  // Chỉ nối ThingsBoard sau khi đã có giờ NTP. Lần tra DNS đầu tiên của core 3.3.12 xoá bộ nhớ DNS mà
+  // không khoá lwIP; nếu lúc đó NTP đang tra tên miền dở thì ESP32 reset (assert udp_new_ip_type).
+  if (staUp && strlen(TB_TOKEN) && timeKnown()) {
     tb.loop();
     cloudFlush();
   }
