@@ -50,6 +50,19 @@ int main(int argc, char** argv) {
   CHECK(!kt_hr_plausible(-999));
   CHECK(!kt_spo2_plausible(69) && kt_spo2_plausible(70) && kt_spo2_plausible(100) && !kt_spo2_plausible(101));
 
+  /* trung vị nhịp tim: 5 số lẻ, ít hơn 5 số, số chẵn lấy phần tử giữa sau sắp xếp, rỗng */
+  {
+    int a5[5] = {125, 62, 88, 83, 71};
+    int a3[3] = {70, 90, 80};
+    int a2[2] = {60, 100};
+    CHECK(kt_hr_median(a5, 5) == 83);
+    CHECK(kt_hr_median(a3, 3) == 80);
+    CHECK(kt_hr_median(a2, 2) == 100);
+    CHECK(kt_hr_median(a5, 1) == 125);
+    CHECK(kt_hr_median(a5, 0) == 0);
+    CHECK(a5[0] == 125 && a5[1] == 62);   /* không làm thay đổi mảng gốc */
+  }
+
   kt_cmd_t c;
   /* đúng dạng gateway gửi (json.dumps của Python có khoảng trắng) */
   CHECK(kt_parse_cmd("{\"seq\": 3, \"cmd\": \"buzzer_on\", \"arg\": 5}", &c) && c.seq == 3 && c.cmd == KT_CMD_BUZZER_ON && c.arg == 5);

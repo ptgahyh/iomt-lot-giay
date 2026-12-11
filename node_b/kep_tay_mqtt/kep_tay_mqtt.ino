@@ -46,6 +46,8 @@ const int N = 100;                 // 100 mẫu = 4 giây ở 25 mẫu/giây (th
 uint32_t irBuf[N], redBuf[N];      // 2 x 100 x 4 byte = 800 byte
 int filled = 0;                    // số mẫu hợp lệ trong bộ đệm (tối đa N)
 uint32_t samplesInPeriod = 0;
+int hrHist[5];                     // nhịp tim 5 chu kỳ gần nhất, để lấy trung vị
+int hrCount = 0;
 
 MAX30105 sensor;
 bool sensorOk = false;
@@ -79,9 +81,9 @@ void setup() {
   Wire.begin(PIN_SDA, PIN_SCL);
   sensorOk = sensor.begin(Wire, I2C_SPEED_FAST);
   if (sensorOk) {
-    // độ sáng LED 60 (~12 mA), lấy trung bình 4 mẫu, 2 LED (đỏ + hồng ngoại), 100 mẫu/giây
+    // độ sáng LED 30 (~6 mA; mức 60 làm IR gần bão hòa, số nhịp tim nhảy), lấy trung bình 4 mẫu, 2 LED (đỏ + hồng ngoại), 100 mẫu/giây
     // -> 25 mẫu/giây sau trung bình; độ rộng xung 411 us (18 bit), thang ADC 4096 nA
-    sensor.setup(60, 4, 2, 100, 411, 4096);
+    sensor.setup(30, 4, 2, 100, 411, 4096);
     Serial.println("# MAX30102 OK");
   } else {
     Serial.println("# MAX30102 KHONG THAY (kiem tra SDA 21, SCL 22, nguon 3V3). Van chay, gui finger=false");
@@ -146,13 +148,25 @@ void compute(kt_reading_t* r) {
   uint32_t irAvg = (uint32_t)(sum / N);
   r->finger = irAvg >= FINGER_IR_MIN;
   Serial.printf("# ir trung binh %lu\n", (unsigned long)irAvg);
-  if (!r->finger) return;
+  if (!r->finger) {
+    hrCount = 0;
+    return;
+  }
 
   int32_t spo2, hr;
   int8_t spo2Valid, hrValid;
   maxim_heart_rate_and_oxygen_saturation(irBuf, N, redBuf, &spo2, &spo2Valid, &hr, &hrValid);
   r->hr = hr;
   r->hr_valid = hrValid && kt_hr_plausible(hr);
+  // trung vị 5 chu kỳ gần nhất; mất ngón tay hoặc số không hợp lệ thì làm lại từ đầu
+  if (r->hr_valid) {
+    for (int i = 0; i < 4; i++) hrHist[i] = hrHist[i + 1];
+    hrHist[4] = hr;
+    if (hrCount < 5) hrCount++;
+    r->hr = kt_hr_median(hrHist + 5 - hrCount, hrCount);
+  } else {
+    hrCount = 0;
+  }
   r->spo2 = spo2;
   r->spo2_valid = spo2Valid && kt_spo2_plausible(spo2);
 }

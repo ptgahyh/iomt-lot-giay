@@ -40,6 +40,19 @@ static inline int kt_ack_json(char* out, size_t cap, long seq, int ok) {
 static inline int kt_hr_plausible(int hr) { return hr >= 30 && hr <= 220; }
 static inline int kt_spo2_plausible(int s) { return s >= 70 && s <= 100; }
 
+/* Trung vị của n số nhịp tim gần nhất (n <= 5). Thuật toán của hãng cho số nhảy giữa các chu kỳ
+   (đo thử: 60..125), lấy trung vị 5 chu kỳ thì ổn định hơn. n <= 0 trả 0. */
+static inline int kt_hr_median(const int* v, int n) {
+  int t[5];
+  if (n <= 0) return 0;
+  if (n > 5) n = 5;
+  for (int i = 0; i < n; i++) t[i] = v[i];
+  for (int i = 0; i < n; i++)
+    for (int j = i + 1; j < n; j++)
+      if (t[j] < t[i]) { int x = t[i]; t[i] = t[j]; t[j] = x; }
+  return t[n / 2];
+}
+
 enum { KT_CMD_UNKNOWN = 0, KT_CMD_BUZZER_ON, KT_CMD_BUZZER_OFF, KT_CMD_SET_PERIOD, KT_CMD_BLINK };
 
 typedef struct {
