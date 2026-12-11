@@ -15,7 +15,7 @@
 
 enum ItemType : uint8_t { IT_INSOLE, IT_SCALE, IT_EVENT, IT_CMD_RESULT };
 
-#define SCALE_N_REG 10                 // bàn cân: đọc thanh ghi 0..9
+#define SCALE_N_REG 24                 // bàn cân: đọc thanh ghi 0..23 (19..23 = kết quả lượt đo)
 
 struct Item {
   ItemType type;

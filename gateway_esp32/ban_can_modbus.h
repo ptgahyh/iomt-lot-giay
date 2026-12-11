@@ -2,9 +2,9 @@
   ban_can_modbus.h - đường RS-485 / Modbus RTU tới bàn cân thăng bằng (node C).
   Bảng thanh ghi: docs/protocol.md mục 9. Firmware bàn cân: node_c/ban_can_modbus.
 
-  Luồng "bancan" hỏi bàn cân mỗi SCALE_POLL_MS: đọc 10 thanh ghi 0..9 (FC03).
+  Luồng "bancan" hỏi bàn cân mỗi SCALE_POLL_MS: đọc thanh ghi 0..23 (FC03).
   Nhịp sống (thanh ghi 4) đứng yên 3 lần liền -> sự kiện SCALE_STUCK (chương trình bàn cân bị treo).
-  Lệnh từ web ghi vào thanh ghi 10 (FC06): 3 trừ bì.
+  Lệnh ghi vào thanh ghi 10 (FC06): 3 trừ bì (từ web, hoặc khi KTV chọn người bệnh), 4 bắt đầu lượt đo (gateway tự gửi).
   Chạy ở luồng riêng vì bàn cân không trả lời thì thư viện chờ tới 2 s.
 */
 #pragma once
@@ -17,6 +17,7 @@ struct ScaleCmd {
   uint8_t node_id;
   uint16_t value;
   int32_t rpc_id;
+  char okText[48];     // trả lời web khi bàn cân nhận lệnh
 };
 
 static ModbusMaster mb;
@@ -26,9 +27,10 @@ uint32_t scaleOk = 0, scaleErr = 0;
 static void rs485Tx() { if (PIN_RS485_DE >= 0) digitalWrite(PIN_RS485_DE, HIGH); }
 static void rs485Rx() { if (PIN_RS485_DE >= 0) digitalWrite(PIN_RS485_DE, LOW); }
 
-// Gọi từ loop khi có lệnh RPC cho bàn cân. value: 3 trừ bì.
-bool scaleQueueCommand(uint8_t node_id, uint16_t value, int32_t rpc_id) {
-  ScaleCmd c = {node_id, value, rpc_id};
+// Gọi từ loop. value: 3 trừ bì, 4 bắt đầu lượt đo. rpc_id < 0: lệnh không đến từ web.
+bool scaleQueueCommand(uint8_t node_id, uint16_t value, int32_t rpc_id, const char* okText = "ban can da nhan") {
+  ScaleCmd c = {node_id, value, rpc_id, {}};
+  strncpy(c.okText, okText, sizeof(c.okText) - 1);
   return xQueueSend(scaleCmdQ, &c, 0) == pdTRUE;
 }
 
@@ -43,7 +45,8 @@ static void scaleTask(void*) {
       if (!n) continue;
       mb.begin(n->unit, Serial2);
       bool ok = mb.writeSingleRegister(10, c.value) == mb.ku8MBSuccess;
-      postCmdResult(c.node_id, c.rpc_id, ok, ok ? "ban can da nhan" : "ban can khong tra loi");
+      postCmdResult(c.node_id, c.rpc_id, ok, ok ? c.okText : "ban can khong tra loi");
+      if (!ok && c.value == 4) postEvent("WARN", "SESSION_CMD", c.node_id, "ban can khong nhan lenh bat dau luot do");
     }
 
     for (int i = 0; i < N_NODES; i++) {

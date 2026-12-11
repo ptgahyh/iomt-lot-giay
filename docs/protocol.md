@@ -120,6 +120,12 @@ laptop -> ESP32:  TX 810101000000B7C0707A          (hex liền, không dấu cá
 | `iomt/wrist/<id>/telemetry` | kẹp tay → gw | `{"fcnt":12,"hr":78,"spo2":97,"finger":true,"batt":85}` |
 | `iomt/wrist/<id>/cmd` | gw → kẹp tay | `{"seq":3,"cmd":"buzzer_on","arg":5}` |
 | `iomt/wrist/<id>/ack` | kẹp tay → gw | `{"seq":3,"ok":true}` |
+| `iomt/wrist/<id>/rest` | kẹp tay → gw | kết quả lệnh `rest_check`: `{"seq":7,"n":12,"n_ok":9,"finger":true,"hr":78,"spo2":97}` |
+
+- Lệnh `cmd`: `buzzer_on`, `buzzer_off`, `set_period`, `blink`, `rest_check`.
+- `rest_check` (đo lúc nghỉ, `arg` = số giây, mặc định 60, 10–300): kẹp tay trả `ack` ngay, đo với chu kỳ 5 s, hết giờ gửi 1 tin `rest`.
+  `n` = số chu kỳ, `n_ok` = số chu kỳ có ngón tay và ra số hợp lệ. `hr`, `spo2` = trung vị các chu kỳ hợp lệ, chỉ có khi có ít nhất 3 số.
+  `finger` = true nếu ngón tay có trên cảm biến ít nhất nửa số chu kỳ.
 
 - Gateway ESP32 (`gateway_esp32/`): kẹp tay nối Wi-Fi `IoMT-GW` của gateway, broker ở `192.168.4.1:1883`, chạy ngay trên gateway. Client id phải bắt đầu bằng `wrist<id>`. Topic và JSON không đổi.
 - Cấu hình broker khi dùng gateway Python trên laptop: `gateway/mosquitto/`. Đã thử trên máy: sai mật khẩu bị từ chối, kẹp tay 21 không ghi được vào topic của 22 và không đọc được lệnh của 22.
@@ -140,6 +146,8 @@ laptop -> ESP32:  TX 810101000000B7C0707A          (hex liền, không dấu cá
 | 4 | nhịp sống: tăng 1 sau mỗi lần đo |
 | 10 | lệnh (ghi): 1 tắt còi · 2 bật còi · 3 trừ bì. Thiết bị làm xong thì tự đưa về 0 |
 
+Bàn cân thăng bằng còn có (gateway ESP32 dùng): lệnh **4 = bắt đầu lượt đo** ở thanh ghi 10, và kết quả lượt đo ở thanh ghi 19–23 (số mẫu, % trái trung bình 0,1 %, độ lắc trái–phải và trước–sau = độ lệch chuẩn CoP phần nghìn, kg trung bình 0,1 kg), tính trên mẫu chưa lọc từ lúc nhận lệnh 4. Bảng đầy đủ đi cùng firmware `node_c/ban_can_modbus`.
+
 Giả lập tham khảo: `sim/bed_modbus_sim.py`.
 
 ## 10. ThingsBoard
@@ -151,3 +159,28 @@ Giả lập tham khảo: `sim/bed_modbus_sim.py`.
 - Telemetry của mỗi bản ghi có thêm `risk_score`, `risk_level`, `risk_reasons`.
 - Thuộc tính `status` có giá trị ONLINE, WARNING hoặc DISCONNECTED.
 - **Gateway ESP32 (`gateway_esp32/`, từ 11/12/2026) khác các ý trên:** gói miễn phí của ThingsBoard chỉ cho 5 thiết bị, nên gateway không tạo thiết bị con mà gửi cả 10 node vào chính thiết bị gateway (Device MQTT API, `v1/devices/me/...`). Tên số đo và thuộc tính kèm tên node viết liền, chữ thường: `bancan01_weight_total_kg`, `lotgiay02_left_share`, `keptay03_status`. Lệnh RPC gửi tới thiết bị gateway, params ghi node: `{"node": "bancan01", "arg": 5}`; trả lời `{"node": "...", "ok": true/false, "detail": "..."}`.
+
+### Gateway ESP32: phần edge ghép nhiều node (từ 12/12/2026)
+
+Lệnh RPC thêm:
+
+| method | params | Gateway làm gì |
+|---|---|---|
+| `assign` | `{"node":"bancan01","patient":"BN03"}` | KTV chọn người bệnh cho lượt đo bàn cân kế tiếp. Bàn cân phải trống (< 5 kg, không lỗi HX711): gateway trừ bì rồi trả `"da tru bi, moi BN03 buoc len"`. Chỉ dùng cho 1 lượt |
+| `rest_check` | `{"node":"keptay01","arg":60}` | gửi lệnh `rest_check` cho kẹp tay (mục 8). Trả lời khi kẹp tay `ack`; kết quả đến sau `arg` giây |
+
+Lượt đo bàn cân: có người đứng (`scale_state` STANDING) 3 s thì gateway ghi lệnh 4, đủ 30 s thì lấy thanh ghi 19–23. Bước xuống trước 30 s thì bỏ lượt (sự kiện `SESSION_SHORT`). Kết quả gửi 1 lần, tên số đo theo người bệnh (chưa chọn người bệnh thì theo `bancan01_`):
+
+| Telemetry | Ý nghĩa |
+|---|---|
+| `bn03_bal_patient`, `bn03_bal_n` | người bệnh, số mẫu bàn cân (~10 mẫu/s) |
+| `bn03_bal_kg`, `bn03_bal_left_pct` | kg trung bình, % trái trung bình |
+| `bn03_bal_sway_ml`, `bn03_bal_sway_ap`, `bn03_bal_sway` | độ lắc trái–phải, trước–sau, gộp √(ml² + ap²), phần nghìn CoP |
+| `bn03_bal_first_of_day` | true = lượt đầu buổi trong ngày (lưu flash gateway, làm mốc so sánh) |
+| `bn03_bal_d_left_pct`, `bn03_bal_d_sway`, `bn03_bal_d_kg` | chênh so với lượt đầu buổi cùng ngày (chỉ có khi không phải lượt đầu) |
+
+Hiệu chỉnh lót giày: gói lót giày cùng người bệnh có `activity` = 2 (đứng) đến trong 30 s đo được dùng để tính hệ số k (`gw_logic.h` mục 5b), lưu flash. Các gói sau có thêm `lotgiay03_left_share_cal`; luật lệch tải khi đi dùng số này. Thuộc tính `lotgiay03_calib_k`. Không có gói nào lúc đứng thì giữ hệ số cũ, sự kiện `CALIB_SKIP`.
+
+Kẹp tay: kết quả đo lúc nghỉ là `keptay01_rest_hr`, `rest_spo2`, `rest_finger`, `rest_n`, `rest_n_ok`. Mọi tin kẹp tay chỉ được chấm điểm SpO₂/nhịp tim khi lót giày cùng người bệnh báo đang nghỉ (`activity` 1 hoặc 2). Lót giày báo đang đi (3) thì không chấm, `risk_reasons` ghi "dang di". Không có gói lót giày trong 2 chu kỳ gần nhất thì vẫn chấm, ghi "chua ro dang di hay nghi".
+
+Sự kiện mới (`event_code`): `SESSION_START`, `SESSION_SHORT`, `SESSION_EMPTY`, `SESSION_CMD`, `NO_PATIENT` (bàn cân); `CALIB`, `CALIB_SKIP`, `CALIB_BAD` (lót giày).

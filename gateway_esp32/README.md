@@ -103,9 +103,23 @@ Chép các dòng này làm số liệu cho báo cáo.
 |---|---|
 | ≥ 3 loại kết nối | LoRa `lora_gw.h`, Wi-Fi/MQTT `kep_tay_mqtt.h`, RS-485/Modbus `ban_can_modbus.h` |
 | Hai chiều | LoRa: lệnh đi kèm ACK. MQTT: topic `cmd` / `ack`. Modbus: ghi thanh ghi 10 |
-| Edge computing | `gw_logic.h`: chấm điểm nguy cơ, theo dõi ONLINE/WARNING/DISCONNECTED |
+| Edge computing | `gw_logic.h`: chấm điểm nguy cơ, theo dõi ONLINE/WARNING/DISCONNECTED; ghép nhiều node của cùng người bệnh (mục dưới) |
 | Quản lý 10 node | sổ đăng ký `cau_hinh.h`; LoRa chia khe tdma |
 | Bảo mật | LoRa: MIC AES-CMAC, chống phát lại (fcnt lưu flash), chặn node lạ. MQTT: mật khẩu riêng từng kẹp tay; kẹp tay chỉ ghi được và chỉ đọc được topic của chính nó |
+
+## Edge ghép nhiều node của cùng người bệnh (12/12/2026)
+
+Gateway biết node nào của người bệnh nào qua cột `patient` trong `cau_hinh.h`. Một lượt đo ở bàn cân:
+
+1. KTV chọn người bệnh trên dashboard: RPC `assign {"node":"bancan01","patient":"BN03"}`. Bàn cân phải trống. Gateway trừ bì (bàn cân trôi điểm 0 ~2 kg) rồi trả lời "da tru bi, moi BN03 buoc len".
+2. Người bệnh bước lên, đứng yên. Sau 3 s gateway ra lệnh cho bàn cân bắt đầu cộng dồn (~10 mẫu/s, chưa lọc).
+3. Đủ 30 s: 1 bản ghi `bn03_bal_*` gồm kg, % trái, độ lắc, và chênh so với lượt đầu buổi cùng ngày. Bước xuống sớm hơn thì sự kiện `SESSION_SHORT`, chọn lại người bệnh rồi đo lại.
+4. Cùng lúc, gói lót giày của BN03 báo "đứng" trong 30 s đó được dùng để hiệu chỉnh % trái của lót giày theo bàn cân.
+   **Lót giày đang gửi 60 s/gói nên gần như không có gói nào trọn trong 30 s đứng** → sự kiện `CALIB_SKIP`, giữ hệ số cũ. Hết vấn đề khi lót giày đổi sang 10 s.
+
+Kẹp tay: SpO₂/nhịp tim chỉ được chấm điểm khi lót giày cùng người bệnh báo đang nghỉ; đang đi thì không chấm (nhiễu cử động, nhịp tim tăng do tập). KTV bấm "đo lúc nghỉ" (RPC `rest_check {"node":"keptay01"}`): kẹp tay đo 60 s, gửi 1 kết quả `rest_hr`, `rest_spo2`, `rest_finger`.
+
+Chi tiết tên số đo, sự kiện: `docs/protocol.md` mục 10. Ngưỡng và hằng số (3 s, 30 s, khoảng hệ số k): `gw_logic.h` mục 5.
 
 ## Khác bản Python cũ
 
@@ -121,7 +135,7 @@ Ngưỡng nguy cơ của lót giày và kẹp tay giữ nguyên bản Python, v�
 
 Bàn cân (11/12/2026): bỏ 2 luật "ban đêm" của giường và luật kiểm tra chéo ngã với giường. Bàn cân chỉ đo đầu/cuối buổi
 nên chỉ báo khi cảm biến lỗi. Gateway đọc thanh ghi 0–9 và gửi thêm `left_pct`, `cop_ap`, `cop_ml`, `heel_kg`, `toe_kg`,
-`scale_state` (EMPTY / STANDING / ERROR). Lệnh từ web cho bàn cân chỉ có `tare` (trừ bì).
+`scale_state` (EMPTY / STANDING / ERROR). Lệnh từ web cho bàn cân: `tare` (trừ bì), và từ 12/12 thêm `assign` (chọn người bệnh, mục "Edge ghép nhiều node").
 
 ## Trạng thái
 
@@ -151,4 +165,5 @@ nên chỉ báo khi cảm biến lỗi. Gateway đọc thanh ghi 0–9 và gửi
   - ThingsBoard: không tạo được thiết bị "Ban can 01" vì gói miễn phí giới hạn 5 thiết bị, tài khoản đã có 7/5. Vì vậy đã đổi sang gửi cả 10 node vào 1 thiết bị gateway (xem mục trên). Thử lại bản này 3 phút: gửi 61 bản ghi, không bỏ bản nào, không mất kết nối; bàn cân 59 ok 0 lỗi; RAM trống 190 056–193 340 B. Lệnh `tare {"node":"bancan01"}` từ RPC debug terminal: web nhận `{"node":"Ban can 01","ok":true,"detail":"ban can da nhan"}`.
   - Các thiết bị con cũ (Lot giay 01/03/06, Kep tay 01–03) trên ThingsBoard không còn nhận dữ liệu.
 - **Chưa thử:** chế độ tdma, kẹp tay thật, bàn cân qua module RS-485 (module về 16–17/12).
+- **Edge ghép nhiều node (12/12/2026):** đã biên dịch được. Cần firmware bàn cân có lệnh 4 và thanh ghi 19–23 (nhánh `claude/ban-can-do-lac`) và kẹp tay có lệnh `rest_check` (nhánh `claude/kep-tay-do-nghi`).
 - **Lưu ý Wi-Fi:** khi gateway không tìm thấy Wi-Fi điện thoại, nó quét kênh liên tục, kẹp tay có thể rớt mạng. Không có Internet thì để `STA_SSID ""` trong `bi_mat.h` (hoặc xóa `bi_mat.h`).

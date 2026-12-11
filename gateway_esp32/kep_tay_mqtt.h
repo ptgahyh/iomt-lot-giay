@@ -4,6 +4,7 @@
     iomt/wrist/<id>/telemetry   kẹp tay -> gateway
     iomt/wrist/<id>/cmd         gateway -> kẹp tay
     iomt/wrist/<id>/ack         kẹp tay -> gateway
+    iomt/wrist/<id>/rest        kẹp tay -> gateway: kết quả 1 lần "đo lúc nghỉ" (lệnh rest_check)
 
   Phân quyền (thay cho file passwd + acl của Mosquitto):
     - Đăng nhập: username = id, mật khẩu đúng như sổ đăng ký, client id bắt đầu bằng "wrist<id>".
@@ -114,8 +115,8 @@ static WristBroker broker(1883);
 static int wristLastFcnt[N_NODES];
 static bool wristHasFcnt[N_NODES];
 
-// Đặt trong file chính: xử lý một bản tin kẹp tay đã hợp lệ
-void processWrist(uint8_t id, JsonDocument& d);
+// Đặt trong file chính: xử lý một bản tin kẹp tay đã hợp lệ (rest = kết quả đo lúc nghỉ)
+void processWrist(uint8_t id, JsonDocument& d, bool rest);
 
 // Lệnh chờ kẹp tay trả ack: seq -> mã RPC của ThingsBoard
 struct WristWait { uint8_t node_id; uint32_t seq; int32_t rpc_id; };
@@ -124,8 +125,11 @@ static uint32_t wristSeq = 0;
 
 void cmdResultToCloud(uint8_t node_id, int32_t rpc_id, bool ok, const char* detail);   // file chính
 
-static void onWristTelemetry(char* topic, char* payload) {
-  int id = wristTopicId(topic, nullptr);
+// Dùng cho cả telemetry (5 s/lần) và rest (kết quả đo lúc nghỉ)
+static void onWristData(char* topic, char* payload) {
+  const char* leaf = "";
+  int id = wristTopicId(topic, &leaf);
+  bool rest = !strcmp(leaf, "rest");
   int i = nodeIndex(id);
   if (i < 0 || NODES[i].kind != K_WRIST) {
     postEvent("SECURITY", "UNKNOWN_NODE", 0, "kep tay id %d chua dang ky", id);
@@ -146,13 +150,13 @@ static void onWristTelemetry(char* topic, char* payload) {
     wristLastFcnt[i] = f;
     wristHasFcnt[i] = true;
   }
-  for (const char* k : {"hr", "spo2", "batt", "temp"}) {
+  for (const char* k : {"hr", "spo2", "batt", "temp", "n", "n_ok"}) {
     if (!d[k].isNull() && (!(d[k].is<float>() || d[k].is<int>()) || d[k].is<bool>())) {
       postEvent("WARN", "BAD_FRAME", id, "%s khong phai so", k);
       return;
     }
   }
-  processWrist(id, d);
+  processWrist(id, d, rest);
 }
 
 static void onWristAck(char* topic, char* payload) {
@@ -180,7 +184,8 @@ bool wristSendCommand(uint8_t id, const char* method, int arg, int32_t rpc_id) {
 }
 
 void wristBegin() {
-  broker.subscribe(WRIST_PREFIX "+/telemetry", onWristTelemetry);
+  broker.subscribe(WRIST_PREFIX "+/telemetry", onWristData);
+  broker.subscribe(WRIST_PREFIX "+/rest", onWristData);
   broker.subscribe(WRIST_PREFIX "+/ack", onWristAck);
   broker.begin();
 }

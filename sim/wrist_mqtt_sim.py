@@ -5,6 +5,7 @@
     python sim/wrist_mqtt_sim.py --host 192.168.4.1 --ids 22 23 --password pw{id}   # gateway ESP32
 
 Mỗi kẹp tay: gửi <prefix>/<id>/telemetry, nghe <prefix>/<id>/cmd, trả <prefix>/<id>/ack.
+Lệnh rest_check (đo lúc nghỉ): trả ack ngay, sau arg giây gửi 1 kết quả lên <prefix>/<id>/rest.
 Khi Mosquitto bật mật khẩu, mỗi kẹp tay đăng nhập với username = id (xem gateway/mosquitto/).
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ import argparse
 import json
 import random
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,7 +24,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
 from iomt_gateway.config import load  # noqa: E402
 
 
-def make_client(node_id: int, prefix: str, host: str, port: int, password: str | None):
+def rest_result(seq, low_spo2: float) -> dict:
+    """Giống firmware: 12 chu kỳ 5 s trong 60 s, 2 chu kỳ đầu chưa ra số; hr/spo2 là trung vị."""
+    spo2 = random.randint(85, 89) if random.random() < low_spo2 else random.randint(95, 99)
+    return {"seq": seq, "n": 12, "n_ok": 10, "finger": True, "hr": random.randint(65, 90), "spo2": spo2}
+
+
+def make_client(node_id: int, prefix: str, host: str, port: int, password: str | None, low_spo2: float = 0.0):
     c = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
                     client_id=f"wrist{node_id}-sim")
     if password is not None:
@@ -36,6 +44,11 @@ def make_client(node_id: int, prefix: str, host: str, port: int, password: str |
         print(f"[kẹp tay {node_id}] lệnh {cmd}")
         client.publish(f"{prefix}/{node_id}/ack", json.dumps({"seq": cmd.get("seq"), "ok": True}),
                        qos=1)
+        if cmd.get("cmd") == "rest_check":
+            res = rest_result(cmd.get("seq"), low_spo2)
+            threading.Timer(cmd.get("arg") or 60, lambda: (
+                client.publish(f"{prefix}/{node_id}/rest", json.dumps(res), qos=1),
+                print(f"[kẹp tay {node_id}] đo nghỉ xong {res}"))).start()
 
     c.on_connect = on_connect
     c.on_message = on_message
@@ -62,7 +75,7 @@ def main() -> None:
         prefix, host, port = cfg.mqtt.topic_prefix, cfg.mqtt.host, cfg.mqtt.port
         ids = [n.id for n in cfg.nodes_of("wrist")[1 if args.skip_first else 0:]]
     pw = (lambda i: args.password.replace("{id}", str(i))) if args.password is not None else (lambda i: None)
-    clients = {i: make_client(i, prefix, host, port, pw(i)) for i in ids}
+    clients = {i: make_client(i, prefix, host, port, pw(i), args.low_spo2) for i in ids}
     print(f"{len(clients)} kẹp tay giả đang gửi tới {host}:{port}")
     fcnt = 0
     try:

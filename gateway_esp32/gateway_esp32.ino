@@ -8,7 +8,10 @@
     LoRa 433 MHz   lót giày (6 node: 1 thật + 5 giả)       lora_gw.h
     Wi-Fi / MQTT   kẹp tay  (3 node: 1 thật + 2 giả)        kep_tay_mqtt.h
     RS-485 Modbus  bàn cân  (1 node thật)                   ban_can_modbus.h
-  Edge computing: chấm điểm nguy cơ, theo dõi node mất kết nối (gw_logic.h).
+  Edge computing (gw_logic.h): chấm điểm nguy cơ, theo dõi node mất kết nối, và ghép nhiều node của cùng người bệnh:
+    - lượt đo bàn cân 30 s -> 1 kết quả (% trái, độ lắc, kg), so với lượt đầu buổi cùng ngày;
+    - hiệu chỉnh % trái của lót giày theo bàn cân lúc đứng;
+    - chỉ chấm SpO2/nhịp tim khi lót giày báo người bệnh đang nghỉ; lệnh "đo lúc nghỉ 60 s" cho kẹp tay.
   Cloud: ThingsBoard, cả 10 node gửi chung vào 1 thiết bị (gateway), nhận lệnh từ web (RPC), giữ tạm dữ liệu khi mất mạng.
 
   Thư viện (Tools > Manage Libraries): RadioLib 7.8.1, PicoMQTT 1.3.0, ModbusMaster 2.0.1, ArduinoJson 7.4.3.
@@ -117,8 +120,12 @@ void cmdResultToCloud(uint8_t node_id, int32_t rpc_id, bool ok, const char* deta
 
 // ================================================================= lệnh từ web (RPC)
 // Lệnh gửi tới thiết bị gateway, chỉ rõ node trong params:
-//   method: buzzer_on, buzzer_off, set_period, blink, tare
+//   method: buzzer_on, buzzer_off, set_period, blink (lót giày, kẹp tay); rest_check (kẹp tay: đo lúc nghỉ, arg giây);
+//           tare, assign (bàn cân: KTV chọn người bệnh cho lượt đo kế tiếp)
 //   params: {"node": "bancan01", "arg": 5}   (node ghi "bancan01" hoặc "Ban can 01" đều được)
+//           {"node": "bancan01", "patient": "BN03"}
+static void assignPatient(const NodeCfg* n, const char* patient, int32_t rpc_id);
+
 static void onRpc(char* topic, char* payload) {
   const char* slash = strrchr(topic, '/');
   int32_t rpc_id = slash ? atol(slash + 1) : -1;
@@ -128,6 +135,7 @@ static void onRpc(char* topic, char* payload) {
   JsonVariant p = d["params"];
   const char* device = p["node"] | "";
   int arg = p["arg"] | (p["seconds"] | 0);
+  const char* patient = p["patient"] | "";
 
   const NodeCfg* n = nullptr;
   for (int i = 0; i < N_NODES; i++)
@@ -145,11 +153,13 @@ static void onRpc(char* topic, char* payload) {
     rpcReply(device, rpc_id, true, "da xep hang, gui o lan node lien lac ke tiep");
   } else if (n->kind == K_WRIST) {
     bool known = !strcmp(method, "buzzer_on") || !strcmp(method, "buzzer_off") || !strcmp(method, "set_period") ||
-                 !strcmp(method, "blink");
+                 !strcmp(method, "blink") || !strcmp(method, "rest_check");
     if (!known) { rpcReply(device, rpc_id, false, "kep tay khong ho tro lenh nay"); return; }
+    if (!strcmp(method, "rest_check") && arg <= 0) arg = 60;   // mặc định đo 60 s
     if (!wristSendCommand(n->id, method, arg, rpc_id)) rpcReply(device, rpc_id, false, "khong gui duoc");
   } else {
-    if (strcmp(method, "tare")) { rpcReply(device, rpc_id, false, "ban can chi nhan lenh tare"); return; }
+    if (!strcmp(method, "assign")) { assignPatient(n, patient, rpc_id); return; }
+    if (strcmp(method, "tare")) { rpcReply(device, rpc_id, false, "ban can chi nhan lenh tare, assign"); return; }
     if (!scaleQueueCommand(n->id, 3, rpc_id)) rpcReply(device, rpc_id, false, "hang doi lenh day");
   }
 }
@@ -182,6 +192,155 @@ static void monitorTick() {
   for (int i = 0; i < N_NODES; i++) {
     if (status[i] == ST_NEVER) continue;
     setStatus(i, status_by_age(millis() - lastSeen[i], NODES[i].period_s, WARN_AFTER, LOST_AFTER));
+  }
+}
+
+// ================================================================= edge ghép nhiều node (gw_logic.h mục 5)
+static Preferences edgeNvs;                // lượt đầu buổi của từng người bệnh, hệ số hiệu chỉnh lót giày
+static char scalePatient[N_NODES][8];      // người bệnh KTV vừa chọn cho bàn cân, dùng cho 1 lượt
+static char sessPatient[N_NODES][8];       // người bệnh của lượt đang đo
+static ScaleSession scaleSess[N_NODES];
+static uint16_t scaleLast[N_NODES][4];     // thanh ghi 0..3 lần đọc gần nhất, để biết bàn cân có trống không
+static bool scaleRead[N_NODES];
+static uint8_t insAct[N_NODES];            // activity gói lót giày gần nhất
+static uint32_t insActMs[N_NODES];
+static bool insSeen[N_NODES];
+static uint32_t calSum[N_NODES];           // cộng left_share các gói "đứng" của lót giày trong lượt đo bàn cân
+static uint8_t calCnt[N_NODES];
+static float calK[N_NODES];                // hệ số hiệu chỉnh lót giày, 0 = chưa có
+
+static bool patientKnown(const char* p) {
+  for (int i = 0; i < N_NODES; i++)
+    if (p[0] && !strcmp(NODES[i].patient, p)) return true;
+  return false;
+}
+
+static int insoleOf(const char* patient) {
+  for (int i = 0; i < N_NODES; i++)
+    if (NODES[i].kind == K_INSOLE && patient[0] && !strcmp(NODES[i].patient, patient)) return i;
+  return -1;
+}
+
+static uint32_t today() {          // yyyymmdd giờ Việt Nam, 0 = chưa có giờ NTP
+  if (!timeKnown()) return 0;
+  time_t t = time(nullptr);
+  struct tm tm;
+  localtime_r(&t, &tm);
+  return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday;
+}
+
+static float r1(float x) { return roundf(x * 10) / 10; }
+
+static void edgeBegin() {
+  edgeNvs.begin("edge", false);
+  char k[8];
+  for (int i = 0; i < N_NODES; i++) {
+    if (NODES[i].kind != K_INSOLE) continue;
+    snprintf(k, sizeof(k), "k%u", NODES[i].id);
+    calK[i] = edgeNvs.getFloat(k, 0);
+  }
+}
+
+// RPC assign: KTV chọn người bệnh. Bàn cân phải trống: gateway trừ bì rồi mới mời bước lên.
+static void assignPatient(const NodeCfg* n, const char* patient, int32_t rpc_id) {
+  int i = n - NODES;
+  if (!patientKnown(patient)) { rpcReply(n->name, rpc_id, false, "params.patient khong co trong so dang ky"); return; }
+  if (!scaleRead[i]) { rpcReply(n->name, rpc_id, false, "chua doc duoc ban can"); return; }
+  const uint16_t* r = scaleLast[i];
+  if (r[0] + r[1] >= 50 || (r[3] & 3) || scaleSess[i].phase != SP_IDLE) {
+    rpcReply(n->name, rpc_id, false, "ban can dang co nguoi/vat hoac loi: buoc xuong roi chon lai");
+    return;
+  }
+  strncpy(scalePatient[i], patient, sizeof(scalePatient[i]) - 1);
+  char ok[48];
+  snprintf(ok, sizeof(ok), "da tru bi, moi %s buoc len", patient);
+  if (!scaleQueueCommand(n->id, 3, rpc_id, ok)) rpcReply(n->name, rpc_id, false, "hang doi lenh day");
+}
+
+// Hiệu chỉnh lót giày của người bệnh bằng % trái của bàn cân trong cùng lượt đứng
+static void calibrateInsole(const char* patient, float scaleLeft) {
+  int j = insoleOf(patient);
+  if (j < 0) return;
+  uint8_t id = NODES[j].id;
+  if (!calCnt[j]) {
+    postEvent("WARN", "CALIB_SKIP", id, "khong co goi lot giay luc dung tren ban can (chu ky %u s)", NODES[j].period_s);
+    return;
+  }
+  float ins = (float)calSum[j] / calCnt[j];
+  float k;
+  if (!calib_gain(scaleLeft, ins, k)) {
+    postEvent("WARN", "CALIB_BAD", id, "ban can %.1f%% trai, lot giay %.1f%%: khong hieu chinh", scaleLeft, ins);
+    return;
+  }
+  calK[j] = k;
+  char key[8];
+  snprintf(key, sizeof(key), "k%u", id);
+  edgeNvs.putFloat(key, k);
+  postEvent("INFO", "CALIB", id, "k=%.2f (ban can %.1f%%, lot giay %.1f%%, %u goi)", k, scaleLeft, ins, calCnt[j]);
+  cloudPush(CK_ATTR, id, String("{\"calib_k\":") + String(k, 3) + "}");
+}
+
+// Hết 30 s: 1 bản ghi kết quả, tên số đo theo người bệnh (bn03_bal_left_pct...) để dashboard nhóm theo người bệnh
+static void finishBalance(int i, const uint16_t* r) {
+  uint8_t id = NODES[i].id;
+  const char* pt = sessPatient[i];
+  scalePatient[i][0] = 0;                  // lần chọn người bệnh chỉ dùng cho 1 lượt
+  Balance b = balance_from_regs(r + 19);
+  if (!b.n) { postEvent("WARN", "SESSION_EMPTY", id, "ban can khong co mau nao trong luot do"); return; }
+  String pre = (pt[0] ? nodeKey(pt) : nodeKey(NODES[i].name)) + "_bal_";
+  JsonDocument v;
+  v[pre + "patient"] = pt;
+  v[pre + "n"] = b.n;
+  v[pre + "kg"] = r1(b.kg);
+  v[pre + "left_pct"] = r1(b.left_pct);
+  v[pre + "sway_ml"] = r1(b.sway_ml);
+  v[pre + "sway_ap"] = r1(b.sway_ap);
+  v[pre + "sway"] = r1(b.sway);
+  if (pt[0]) {
+    char key[12];
+    snprintf(key, sizeof(key), "b%s", pt);
+    BalanceBase base = {};
+    edgeNvs.getBytes(key, &base, sizeof(base));
+    float dl = 0, ds = 0, dk = 0;
+    bool first = balance_compare(base, today(), b, dl, ds, dk);
+    v[pre + "first_of_day"] = first;
+    if (first) {
+      edgeNvs.putBytes(key, &base, sizeof(base));
+    } else {
+      v[pre + "d_left_pct"] = r1(dl);
+      v[pre + "d_sway"] = r1(ds);
+      v[pre + "d_kg"] = r1(dk);
+    }
+    calibrateInsole(pt, b.left_pct);
+  } else {
+    postEvent("WARN", "NO_PATIENT", id, "luot do chua gan nguoi benh: chon BN tren dashboard truoc");
+  }
+  String s;
+  serializeJson(v, s);
+  Serial.printf("R %s %s\n", NODES[i].name, s.c_str());
+  cloudPush(CK_SELF, 0, s);
+}
+
+static void scaleSessionStep(int i, const uint16_t* r) {
+  uint8_t id = NODES[i].id;
+  memcpy(scaleLast[i], r, sizeof(scaleLast[i]));
+  scaleRead[i] = true;
+  switch (scale_session_step(scaleSess[i], r[2] == 1, millis())) {
+    case SA_START:
+      strcpy(sessPatient[i], scalePatient[i]);
+      memset(calSum, 0, sizeof(calSum));
+      memset(calCnt, 0, sizeof(calCnt));
+      scaleQueueCommand(id, 4, -1);
+      postEvent("INFO", "SESSION_START", id, "bat dau do 30 s: %s", sessPatient[i][0] ? sessPatient[i] : "chua chon BN");
+      break;
+    case SA_SHORT:
+      postEvent("WARN", "SESSION_SHORT", id, "buoc xuong truoc 30 s: do lai");
+      break;
+    case SA_DONE:
+      finishBalance(i, r);
+      break;
+    default:
+      break;
   }
 }
 
@@ -223,8 +382,24 @@ static void processInsole(const Item& it) {
   v["fcnt"] = it.ins.fcnt;
   v["rssi"] = it.ins.rssi;
   v["snr"] = it.ins.snr;
+  int j = nodeIndex(it.node_id);
+  insAct[j] = s.activity;
+  insActMs[j] = millis();
+  insSeen[j] = true;
+  // gói "đứng" đến trong lúc bàn cân đang đo cùng người bệnh: giữ lại để hiệu chỉnh
+  for (int k = 0; k < N_NODES; k++)
+    if (s.activity == 2 && scaleSess[k].phase == SP_MEASURE && NODES[j].patient[0] &&
+        !strcmp(sessPatient[k], NODES[j].patient)) {
+      calSum[j] += s.left_share;
+      calCnt[j]++;
+    }
+  uint8_t left = s.left_share;
+  if (calK[j] > 0) {
+    left = calib_apply(s.left_share, calK[j]);
+    v["left_share_cal"] = left;
+  }
   Risk rk = {};
-  risk_insole(s.flags, s.activity, s.left_share, rk);
+  risk_insole(s.flags, s.activity, left, rk);
   finishReading(it.node_id, v, rk, it.ins.alarm);
 }
 
@@ -248,16 +423,27 @@ static void processScale(const Item& it) {
   Risk rk = {};
   risk_scale(r[3], rk);
   finishReading(it.node_id, v, rk, false);
+  scaleSessionStep(nodeIndex(it.node_id), r);
 }
 
-void processWrist(uint8_t id, JsonDocument& d) {
+// rest = kết quả lệnh "đo lúc nghỉ" (tên số đo rest_hr, rest_spo2...)
+void processWrist(uint8_t id, JsonDocument& d, bool rest) {
   seen(id);
   JsonDocument v;
-  for (const char* k : {"fcnt", "hr", "spo2", "batt", "temp", "finger", "fall"})
-    if (!d[k].isNull()) v[k] = d[k];
+  if (rest) {
+    for (const char* k : {"hr", "spo2", "finger", "n", "n_ok"})
+      if (!d[k].isNull()) v[String("rest_") + k] = d[k];
+  } else {
+    for (const char* k : {"fcnt", "hr", "spo2", "batt", "temp", "finger", "fall"})
+      if (!d[k].isNull()) v[k] = d[k];
+  }
+  // đang đi hay nghỉ: theo lót giày cùng người bệnh
+  int j = insoleOf(nodeById(id)->patient);
+  RestState rs = j < 0 ? RS_UNKNOWN
+                       : rest_state(insSeen[j], insAct[j], millis() - insActMs[j], NODES[j].period_s, WARN_AFTER);
   Risk rk = {};
   bool fingerOff = d["finger"].is<bool>() && !d["finger"].as<bool>();
-  risk_wrist(fingerOff, d["hr"] | -1, d["spo2"] | -1, rk);
+  risk_wrist_rest(rs, fingerOff, d["hr"] | -1, d["spo2"] | -1, rk);
   finishReading(id, v, rk, false);
 }
 
@@ -319,6 +505,7 @@ void setup() {
     Serial.println("# TB_TOKEN trong: khong len ThingsBoard");
   }
 
+  edgeBegin();
   wristBegin();
   scaleBegin();
   loraBegin();
