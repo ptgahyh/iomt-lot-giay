@@ -245,6 +245,8 @@ static void processScale(const Item& it) {
   v["cop_ml"] = (int16_t)r[7];                 // CoP trái-phải, phần nghìn: -1000 trái, +1000 phải
   v["heel_kg"] = r[8] / 10.0;
   v["toe_kg"] = r[9] / 10.0;
+  static const char* cellKey[8] = {"cell1_kg", "cell2_kg", "cell3_kg", "cell4_kg", "cell5_kg", "cell6_kg", "cell7_kg", "cell8_kg"};
+  for (int i = 0; i < 8; i++) v[cellKey[i]] = r[11 + i] / 10.0;   // S1..S8 cho widget lưới 8 ô
   Risk rk = {};
   risk_scale(r[3], rk);
   finishReading(it.node_id, v, rk, false);

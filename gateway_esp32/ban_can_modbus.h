@@ -2,7 +2,7 @@
   ban_can_modbus.h - đường RS-485 / Modbus RTU tới bàn cân thăng bằng (node C).
   Bảng thanh ghi: docs/protocol.md mục 9. Firmware bàn cân: node_c/ban_can_modbus.
 
-  Luồng "bancan" hỏi bàn cân mỗi SCALE_POLL_MS: đọc 10 thanh ghi 0..9 (FC03).
+  Luồng "bancan" hỏi bàn cân mỗi SCALE_POLL_MS: đọc 19 thanh ghi 0..18 (FC03).
   Nhịp sống (thanh ghi 4) đứng yên 3 lần liền -> sự kiện SCALE_STUCK (chương trình bàn cân bị treo).
   Lệnh từ web ghi vào thanh ghi 10 (FC06): 3 trừ bì.
   Chạy ở luồng riêng vì bàn cân không trả lời thì thư viện chờ tới 2 s.
