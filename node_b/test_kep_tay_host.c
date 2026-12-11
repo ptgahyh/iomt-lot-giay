@@ -63,6 +63,18 @@ int main(int argc, char** argv) {
     CHECK(a5[0] == 125 && a5[1] == 62);   /* không làm thay đổi mảng gốc */
   }
 
+  /* nhịp tim ổn định: cần >= 3 số, 3 số gần nhất lệch <= 15 */
+  {
+    int ok3[3] = {80, 88, 95};      /* lệch đúng 15: ổn định */
+    int bad3[3] = {80, 88, 96};     /* lệch 16: chưa ổn định */
+    int mix[5] = {214, 100, 90, 85, 88};   /* số rác cũ không ảnh hưởng, chỉ xét 3 số cuối */
+    CHECK(kt_hr_stable(ok3, 3));
+    CHECK(!kt_hr_stable(bad3, 3));
+    CHECK(!kt_hr_stable(ok3, 2));
+    CHECK(kt_hr_stable(mix, 5));
+    CHECK(!kt_hr_stable(mix, 3));   /* {214,100,90} */
+  }
+
   kt_cmd_t c;
   /* đúng dạng gateway gửi (json.dumps của Python có khoảng trắng) */
   CHECK(kt_parse_cmd("{\"seq\": 3, \"cmd\": \"buzzer_on\", \"arg\": 5}", &c) && c.seq == 3 && c.cmd == KT_CMD_BUZZER_ON && c.arg == 5);

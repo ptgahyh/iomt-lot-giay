@@ -53,6 +53,18 @@ static inline int kt_hr_median(const int* v, int n) {
   return t[n / 2];
 }
 
+/* Nhịp tim có ổn định không: 3 giá trị thô gần nhất (n >= 3) lệch nhau không quá 15 lần/phút.
+   Số nhảy loạn (ngón tay chưa yên) thì không gửi. */
+static inline int kt_hr_stable(const int* v, int n) {
+  if (n < 3) return 0;
+  int lo = v[n - 1], hi = v[n - 1];
+  for (int i = n - 3; i < n; i++) {
+    if (v[i] < lo) lo = v[i];
+    if (v[i] > hi) hi = v[i];
+  }
+  return hi - lo <= 15;
+}
+
 enum { KT_CMD_UNKNOWN = 0, KT_CMD_BUZZER_ON, KT_CMD_BUZZER_OFF, KT_CMD_SET_PERIOD, KT_CMD_BLINK };
 
 typedef struct {

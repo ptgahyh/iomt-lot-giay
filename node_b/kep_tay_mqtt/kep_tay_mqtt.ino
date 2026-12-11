@@ -48,6 +48,7 @@ int filled = 0;                    // số mẫu hợp lệ trong bộ đệm (t
 uint32_t samplesInPeriod = 0;
 int hrHist[5];                     // nhịp tim 5 chu kỳ gần nhất, để lấy trung vị
 int hrCount = 0;
+int fingerChunks = 0;              // số chu kỳ liên tiếp có ngón tay; 2 chu kỳ đầu chưa gửi hr/spo2
 
 MAX30105 sensor;
 bool sensorOk = false;
@@ -150,6 +151,12 @@ void compute(kt_reading_t* r) {
   Serial.printf("# ir trung binh %lu\n", (unsigned long)irAvg);
   if (!r->finger) {
     hrCount = 0;
+    fingerChunks = 0;
+    return;
+  }
+  // ngón tay mới đặt: cửa sổ 4 giây còn lẫn lúc chưa có ngón tay, số hr/spo2 là rác (từng báo SpO2 86% giả)
+  if (++fingerChunks <= 2) {
+    hrCount = 0;
     return;
   }
 
@@ -163,7 +170,8 @@ void compute(kt_reading_t* r) {
     for (int i = 0; i < 4; i++) hrHist[i] = hrHist[i + 1];
     hrHist[4] = hr;
     if (hrCount < 5) hrCount++;
-    r->hr = kt_hr_median(hrHist + 5 - hrCount, hrCount);
+    if (kt_hr_stable(hrHist + 5 - hrCount, hrCount)) r->hr = kt_hr_median(hrHist + 5 - hrCount, hrCount);
+    else r->hr_valid = 0;               // 3 số gần nhất lệch quá 15: chưa gửi, chờ ổn định
   } else {
     hrCount = 0;
   }
