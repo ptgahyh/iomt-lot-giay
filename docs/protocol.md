@@ -125,19 +125,26 @@ laptop -> ESP32:  TX 810101000000B7C0707A          (hex liền, không dấu cá
 - Mỗi kẹp tay đăng nhập với **username = id** (ví dụ `21`), mỗi máy một mật khẩu riêng.
 - Gateway đăng nhập bằng user `gateway`.
 
-## 9. Giường qua Modbus RTU (node C)
+## 9. Bàn cân / giường qua Modbus RTU (node C)
 
 - RS-485, 9600 8N1. Địa chỉ Modbus là `unit_id` trong `config.toml`.
 - Dùng hàm đọc holding register (FC03) và ghi một thanh ghi (FC06).
+- Thanh ghi 0–4 và 10 dùng chung cho giường và bàn cân. Thanh ghi 5–9 chỉ bàn cân có (firmware `node_c/ban_can_modbus`).
 
 | Thanh ghi | Ý nghĩa |
 |---|---|
 | 0 | cân trái, đơn vị 0,1 kg |
 | 1 | cân phải, đơn vị 0,1 kg |
-| 2 | trạng thái: 0 trống · 1 nằm · 2 ngồi mép giường · 3 chưa rõ |
+| 2 | trạng thái. Giường: 0 trống · 1 nằm · 2 ngồi mép giường · 3 chưa rõ. Bàn cân: 0 trống (tổng < 5 kg) · 1 có người đứng · 3 có lỗi |
 | 3 | cờ lỗi: bit0 HX711 trái · bit1 HX711 phải · bit2 chưa trừ bì |
 | 4 | nhịp sống: tăng 1 sau mỗi lần đo |
-| 10 | lệnh (ghi): 1 tắt còi · 2 bật còi · 3 trừ bì. Thiết bị làm xong thì tự đưa về 0 |
+| 5 | bàn cân: % trọng lượng trên chân trái, đơn vị 0,1 % (0–1000). 0 khi trống |
+| 6 | bàn cân: tâm áp lực (CoP) trước–sau, phần nghìn, số có dấu (bù 2): −1000 toàn bộ ở gót, +1000 toàn bộ ở mũi |
+| 7 | bàn cân: CoP trái–phải, phần nghìn, số có dấu: −1000 toàn bộ ở tấm trái, +1000 toàn bộ ở tấm phải |
+| 8 | bàn cân: tổng kg gót (cả 2 tấm), đơn vị 0,1 kg |
+| 9 | bàn cân: tổng kg mũi (cả 2 tấm), đơn vị 0,1 kg |
+| 10 | lệnh (ghi): 1 tắt còi · 2 bật còi · 3 trừ bì. Thiết bị làm xong thì tự đưa về 0. Bàn cân không có còi, nhận 1 và 2 nhưng không làm gì |
+| 11–18 | bàn cân: kg từng load cell O0…O7 (hiện trên dashboard là S1…S8), đơn vị 0,1 kg. Gót = S1–S4, mũi = S5–S8; tấm trái = S1, S2, S7, S8; tấm phải = S3–S6 |
 
 Giả lập tham khảo: `sim/bed_modbus_sim.py`.
 
