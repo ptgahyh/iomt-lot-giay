@@ -3,6 +3,8 @@
 
   Đọc 8 HX711 cùng lúc (chung SCK), đổi ra kg, tính kg trái/phải, gót/mũi, tâm áp lực (CoP),
   rồi để sẵn vào thanh ghi. Gateway hỏi mỗi 2 s (FC03), gửi lệnh vào thanh ghi 10 (FC06).
+  Lượt đo thăng bằng: gateway ghi lệnh 4 lúc bắt đầu, bàn cân cộng dồn từng mẫu (~10 mẫu/s, chưa lọc)
+  khi có người đứng; thanh ghi 19..23 luôn là kết quả tính từ lúc lệnh 4 tới giờ.
   Bảng thanh ghi: docs/protocol.md mục 9.
 
   Lệnh gõ trong Serial Monitor (115200, chỉ khi MODBUS_QUA_USB = 0):
@@ -23,6 +25,12 @@ enum {
   R_KG_TRAI, R_KG_PHAI, R_TRANG_THAI, R_LOI, R_NHIP,
   R_PT_TRAI, R_COP_TS, R_COP_TP, R_KG_GOT, R_KG_MUI
 };
+// Kết quả lượt đo (từ lệnh 4 tới giờ), tính trên mẫu chưa lọc để thấy được độ lắc
+enum { R_LUOT_N = 19, R_LUOT_PT_TRAI, R_LUOT_LAC_TP, R_LUOT_LAC_TS, R_LUOT_KG };
+
+struct CongDon { double n, s, ss; };   // số mẫu, tổng, tổng bình phương
+static CongDon luotTrai, luotTP, luotTS, luotKg;
+
 
 static long raw[8];        // số đếm thô vừa đọc
 static long offset_[8];    // số đếm lúc trống (trừ bì)
@@ -134,9 +142,44 @@ static void capNhatThanhGhi() {
   reg[R_KG_MUI] = kgReg(mui);
 }
 
+static void cong(CongDon& c, double x) { c.n++; c.s += x; c.ss += x * x; }
+static double trungBinhCD(const CongDon& c) { return c.n ? c.s / c.n : 0; }
+static double lechChuan(const CongDon& c) {
+  if (c.n < 2) return 0;
+  double m = c.s / c.n, v = c.ss / c.n - m * m;
+  return v > 0 ? sqrt(v) : 0;
+}
+
+static void batDauLuot() { luotTrai = luotTP = luotTS = luotKg = {}; }
+
+// Mỗi mẫu mới: cộng vào lượt đo nếu có người đứng. Dùng kg chưa lọc EMA, vì bộ lọc làm mất phần lắc nhanh.
+static void congMauLuot() {
+  float k[8];
+  for (int i = 0; i < 8; i++) k[i] = hong[i] ? kg[i] : (raw[i] - offset_[i]) / heSo[i];
+  float trai = k[O_TRAI[0]] + k[O_TRAI[1]] + k[O_TRAI[2]] + k[O_TRAI[3]];
+  float phai = k[O_PHAI[0]] + k[O_PHAI[1]] + k[O_PHAI[2]] + k[O_PHAI[3]];
+  float got = k[O_GOT[0]] + k[O_GOT[1]] + k[O_GOT[2]] + k[O_GOT[3]];
+  float mui = k[O_MUI[0]] + k[O_MUI[1]] + k[O_MUI[2]] + k[O_MUI[3]];
+  float tc = trai + phai;
+  if (tc < NGUONG_CO_NGUOI_KG) return;
+  cong(luotTrai, trai / tc * 1000);
+  cong(luotTP, (phai - trai) / tc * 1000);
+  cong(luotTS, (mui - got) / tc * 1000);
+  cong(luotKg, tc);
+  reg[R_LUOT_N] = luotKg.n > 65535 ? 65535 : (uint16_t)luotKg.n;
+  reg[R_LUOT_PT_TRAI] = (uint16_t)lround(trungBinhCD(luotTrai));
+  reg[R_LUOT_LAC_TP] = (uint16_t)lround(lechChuan(luotTP));
+  reg[R_LUOT_LAC_TS] = (uint16_t)lround(lechChuan(luotTS));
+  reg[R_LUOT_KG] = kgReg(trungBinhCD(luotKg));
+}
+
 static void xuLyLenh() {
   coLenhMoi = false;
   if (reg[REG_LENH] == 3) truBi();
+  if (reg[REG_LENH] == 4) {
+    batDauLuot();
+    for (int i = R_LUOT_N; i <= R_LUOT_KG; i++) reg[i] = 0;
+  }
   // 1 tắt còi, 2 bật còi: bàn cân không có còi, chỉ nhận rồi bỏ qua
   reg[REG_LENH] = 0;
 }
@@ -211,7 +254,7 @@ static void lenhTinh(int t) {
 static void lenhIn() {
   for (int i = 0; i < 8; i++)
     Serial.printf("O%d: %6.2f kg  he so %8.0f%s\n", i, kg[i], heSo[i], hong[i] ? "  HONG" : "");
-  Serial.print("Thanh ghi 0-10:");
+  Serial.print("Thanh ghi 0-23:");
   for (int i = 0; i < N_REG; i++) Serial.printf(" %u", reg[i]);
   Serial.println();
 }
@@ -280,6 +323,7 @@ void loop() {
       if (!hong[i]) kg[i] += HE_SO_LOC * ((raw[i] - offset_[i]) / heSo[i] - kg[i]);
     reg[R_NHIP]++;
     capNhatThanhGhi();
+    congMauLuot();
   }
   if (coLenhMoi) xuLyLenh();
 #if !MODBUS_QUA_USB

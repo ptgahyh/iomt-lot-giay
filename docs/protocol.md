@@ -143,7 +143,15 @@ laptop -> ESP32:  TX 810101000000B7C0707A          (hex liền, không dấu cá
 | 7 | bàn cân: CoP trái–phải, phần nghìn, số có dấu: −1000 toàn bộ ở tấm trái, +1000 toàn bộ ở tấm phải |
 | 8 | bàn cân: tổng kg gót (cả 2 tấm), đơn vị 0,1 kg |
 | 9 | bàn cân: tổng kg mũi (cả 2 tấm), đơn vị 0,1 kg |
-| 10 | lệnh (ghi): 1 tắt còi · 2 bật còi · 3 trừ bì. Thiết bị làm xong thì tự đưa về 0. Bàn cân không có còi, nhận 1 và 2 nhưng không làm gì |
+| 10 | lệnh (ghi): 1 tắt còi · 2 bật còi · 3 trừ bì · 4 bắt đầu lượt đo (bàn cân). Thiết bị làm xong thì tự đưa về 0. Bàn cân không có còi, nhận 1 và 2 nhưng không làm gì |
+| 11–18 | chưa dùng ở firmware này |
+| 19 | bàn cân, lượt đo: số mẫu đã cộng từ lệnh 4 (chỉ mẫu có người đứng, khoảng 10 mẫu/s) |
+| 20 | bàn cân, lượt đo: % trái trung bình, đơn vị 0,1 % |
+| 21 | bàn cân, lượt đo: độ lắc trái–phải = độ lệch chuẩn CoP trái–phải, phần nghìn |
+| 22 | bàn cân, lượt đo: độ lắc trước–sau = độ lệch chuẩn CoP trước–sau, phần nghìn |
+| 23 | bàn cân, lượt đo: tổng kg trung bình, đơn vị 0,1 kg |
+
+Thanh ghi 19–23 tính trên mẫu **chưa lọc** (thanh ghi 0–9 đã lọc EMA, làm mất phần lắc nhanh). Gateway ghi lệnh 4 khi người bệnh đã đứng yên, đọc 19–23 sau 30 s.
 
 Giả lập tham khảo: `sim/bed_modbus_sim.py`.
 

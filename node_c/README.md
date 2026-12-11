@@ -26,6 +26,13 @@ PCB không có đường mạch tới 3 chân này nên phải hàn dây. Nối 
 Chưa có module TTL-RS485 thì có thể thử Modbus qua chính cáp USB của ESP32: đặt `MODBUS_QUA_USB 1` trong `cau_hinh.h`, nạp,
 rồi chạy `doc_thu.py` với cổng COM của ESP32. Ở chế độ này không gõ lệnh hiệu chuẩn được.
 
+## Lượt đo thăng bằng (độ lắc)
+
+Gateway ghi lệnh 4 vào thanh ghi 10 khi người bệnh đã đứng yên trên bàn cân. Từ lúc đó, mỗi mẫu HX711 (khoảng 10 mẫu/s)
+có người đứng được cộng dồn, tính trên kg **chưa lọc**: % trái trung bình, độ lệch chuẩn CoP trái–phải và trước–sau (độ lắc),
+kg trung bình. Kết quả nằm ở thanh ghi 19–23, gateway đọc sau 30 s. Đơn vị độ lắc là phần nghìn của CoP (−1000…1000),
+không phải mm, vì chưa đo khoảng cách giữa các load cell. Dùng để so các lượt đo với nhau, không so với tài liệu.
+
 ## Hiệu chuẩn
 
 Hệ số mặc định lấy từ firmware cũ `blue.ino`, chưa kiểm lại. Nên hiệu chuẩn lại từng tấm:

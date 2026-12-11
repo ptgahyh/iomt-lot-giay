@@ -8,7 +8,7 @@
 #include <Arduino.h>
 #include "cau_hinh.h"
 
-#define N_REG 11      // thanh ghi 0..10
+#define N_REG 24      // thanh ghi 0..23 (11..18 để dành, 19..23 = kết quả lượt đo)
 #define REG_LENH 10
 
 uint16_t reg[N_REG];
@@ -66,7 +66,7 @@ static void mbHandle(const uint8_t* f, int n) {
     mbSend(r, 3 + 2 * val);
   } else if (fc == 6) {
     if (addr != REG_LENH) return reply ? mbException(unit, fc, 2) : void();
-    if (val > 3) return reply ? mbException(unit, fc, 3) : void();
+    if (val > 4) return reply ? mbException(unit, fc, 3) : void();
     reg[REG_LENH] = val;
     coLenhMoi = true;
     if (reply) {
