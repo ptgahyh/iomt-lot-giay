@@ -121,7 +121,8 @@ laptop -> ESP32:  TX 810101000000B7C0707A          (hex liền, không dấu cá
 | `iomt/wrist/<id>/cmd` | gw → kẹp tay | `{"seq":3,"cmd":"buzzer_on","arg":5}` |
 | `iomt/wrist/<id>/ack` | kẹp tay → gw | `{"seq":3,"ok":true}` |
 
-- Cấu hình broker: `gateway/mosquitto/`. Đã thử trên máy: sai mật khẩu bị từ chối, kẹp tay 21 không ghi được vào topic của 22 và không đọc được lệnh của 22.
+- Gateway ESP32 (`gateway_esp32/`): kẹp tay nối Wi-Fi `IoMT-GW` của gateway, broker ở `192.168.4.1:1883`, chạy ngay trên gateway. Client id phải bắt đầu bằng `wrist<id>`. Topic và JSON không đổi.
+- Cấu hình broker khi dùng gateway Python trên laptop: `gateway/mosquitto/`. Đã thử trên máy: sai mật khẩu bị từ chối, kẹp tay 21 không ghi được vào topic của 22 và không đọc được lệnh của 22.
 - Mỗi kẹp tay đăng nhập với **username = id** (ví dụ `21`), mỗi máy một mật khẩu riêng.
 - Gateway đăng nhập bằng user `gateway`.
 
@@ -149,3 +150,4 @@ Giả lập tham khảo: `sim/bed_modbus_sim.py`.
 - Lệnh cho lót giày được trả lời ngay là "đã xếp hàng". Kết quả thật hiện ở telemetry `event_code` = `CMD_DONE` hoặc `CMD_FAILED`.
 - Telemetry của mỗi bản ghi có thêm `risk_score`, `risk_level`, `risk_reasons`.
 - Thuộc tính `status` có giá trị ONLINE, WARNING hoặc DISCONNECTED.
+- **Gateway ESP32 (`gateway_esp32/`, từ 11/12/2026) khác các ý trên:** gói miễn phí của ThingsBoard chỉ cho 5 thiết bị, nên gateway không tạo thiết bị con mà gửi cả 10 node vào chính thiết bị gateway (Device MQTT API, `v1/devices/me/...`). Tên số đo và thuộc tính kèm tên node viết liền, chữ thường: `bancan01_weight_total_kg`, `lotgiay02_left_share`, `keptay03_status`. Lệnh RPC gửi tới thiết bị gateway, params ghi node: `{"node": "bancan01", "arg": 5}`; trả lời `{"node": "...", "ok": true/false, "detail": "..."}`.

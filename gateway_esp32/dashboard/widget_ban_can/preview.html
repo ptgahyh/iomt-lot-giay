@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<!-- Xem thử widget ngoài ThingsBoard, với số mẫu lấy từ ảnh tham chiếu. Không dùng trên dashboard thật. -->
+<meta charset="utf-8">
+<link rel="stylesheet" href="widget.css">
+<body style="margin:0;background:#888">
+<div id="khung" style="width:340px;height:230px;margin:20px"><div class="ban-can"></div></div>
+<script src="widget.js"></script>
+<script>
+  var mau = { cell1_kg: 8.7, cell2_kg: 5.9, cell3_kg: 6.5, cell4_kg: 8.4, cell5_kg: 1.5, cell6_kg: 4.4,
+              cell7_kg: 3.8, cell8_kg: 11.2, weight_left_kg: 29.6, weight_right_kg: 20.8, weight_total_kg: 50.4 };
+  self.ctx = { $container: [document.getElementById('khung')],
+    data: Object.keys(mau).map(function (k) { return { dataKey: { name: 'bancan01_' + k }, data: [[0, mau[k]]] }; }) };
+  self.onInit();
+  self.onDataUpdated();
+</script>
