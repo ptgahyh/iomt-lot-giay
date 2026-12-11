@@ -7,6 +7,9 @@ Topic và định dạng JSON xem `docs/protocol.md` mục 8. Tóm tắt:
   - `fcnt` tăng dần; gateway chặn tin có fcnt cũ.
   - `finger` = false khi không đặt ngón tay; khi đó gateway bỏ qua phần chấm điểm.
 - Nghe `iomt/wrist/<id>/cmd`, làm xong thì trả `iomt/wrist/<id>/ack` với `{"seq": <seq nhận được>, "ok": true}`.
+- Lệnh `rest_check` (KTV bấm "đo lúc nghỉ"; `arg` = số giây, mặc định 60): trả ack ngay, đo với chu kỳ 5 s, hết giờ gửi 1 tin
+  `iomt/wrist/<id>/rest`: `{"seq":7,"n":12,"n_ok":9,"finger":true,"hr":78,"spo2":97}` (trung vị các chu kỳ hợp lệ).
+  Hộp đeo cổ tay cả buổi, chỉ kẹp đầu dò vào ngón khi ngồi nghỉ.
 - `<id>` phải khớp `id` trong `gateway/config.toml` (mặc định 21..26).
 - Tuần 3: đăng nhập Mosquitto với username = id. Cấu hình mẫu ở `gateway/mosquitto/`.
 

@@ -6,6 +6,9 @@
     - Mỗi chu kỳ (mặc định 5 s) chạy thuật toán của hãng Maxim ra nhịp tim và SpO2, gửi
       iomt/wrist/<id>/telemetry dạng {"fcnt":12,"hr":78,"spo2":97,"finger":true,"batt":85}.
     - Nghe iomt/wrist/<id>/cmd, làm lệnh (còi, nháy LED, đổi chu kỳ), trả iomt/wrist/<id>/ack.
+    - Lệnh rest_check (KTV bấm "đo lúc nghỉ" trên dashboard): trả ack ngay, đo arg giây (mặc định 60) với chu kỳ 5 s,
+      rồi gửi 1 kết quả lên iomt/wrist/<id>/rest (trung vị nhịp tim, SpO2, có ngón tay hay không).
+      Hộp đeo cổ tay cả buổi, chỉ kẹp đầu dò vào ngón khi ngồi nghỉ.
     - Đăng nhập Mosquitto với username = id. Mất Wi-Fi hoặc broker thì tự nối lại.
 
   Thư viện (Tools > Manage Libraries):
@@ -55,7 +58,7 @@ bool sensorOk = false;
 WiFiClient net;
 PubSubClient mqtt(net);
 
-char topicTel[48], topicCmd[48], topicAck[48], clientId[24], userName[8];
+char topicTel[48], topicCmd[48], topicAck[48], topicRest[48], clientId[24], userName[8];
 uint32_t fcnt = 0;
 uint32_t periodS = DEFAULT_PERIOD_S;
 uint32_t lastSend = 0, lastWifiTry = 0, lastMqttTry = 0;
@@ -64,6 +67,10 @@ bool buzzerOn = false;
 uint32_t buzzerOffAt = 0;          // 0 = không hẹn giờ
 int blinkLeft = 0;
 uint32_t blinkAt = 0;
+
+bool restOn = false;               // đang làm lệnh rest_check
+uint32_t restEnd = 0;
+kt_rest_t rest;
 
 void setup() {
   Serial.begin(115200);
@@ -74,6 +81,7 @@ void setup() {
   snprintf(topicTel, sizeof(topicTel), "%s/%d/telemetry", TOPIC_PREFIX, NODE_ID);
   snprintf(topicCmd, sizeof(topicCmd), "%s/%d/cmd", TOPIC_PREFIX, NODE_ID);
   snprintf(topicAck, sizeof(topicAck), "%s/%d/ack", TOPIC_PREFIX, NODE_ID);
+  snprintf(topicRest, sizeof(topicRest), "%s/%d/rest", TOPIC_PREFIX, NODE_ID);
   snprintf(clientId, sizeof(clientId), "wrist%d", NODE_ID);
   snprintf(userName, sizeof(userName), "%d", NODE_ID);
   Serial.printf("# kep tay MQTT, node %d, chu ky %lu s, broker %s:%d\n", NODE_ID,
@@ -106,7 +114,8 @@ void loop() {
   serviceOutputs();
 
   uint32_t now = millis();
-  if (now - lastSend >= periodS * 1000UL) {
+  uint32_t p = restOn && periodS > 5 ? 5 : periodS;   // lúc đo nghỉ: tính mỗi 5 s
+  if (now - lastSend >= p * 1000UL) {
     lastSend = now;
     kt_reading_t r;
     compute(&r);
@@ -116,6 +125,17 @@ void loop() {
       Serial.printf("# %s %s (%lu mau)\n", sent ? "gui" : "CHUA NOI, bo", json, (unsigned long)samplesInPeriod);
     }
     samplesInPeriod = 0;
+    if (restOn) {
+      kt_rest_add(&rest, &r);
+      if ((int32_t)(now - restEnd) >= 0) {
+        restOn = false;
+        char rj[96];
+        if (kt_rest_json(rj, sizeof(rj), &rest) > 0) {
+          bool sent = mqtt.connected() && mqtt.publish(topicRest, rj);
+          Serial.printf("# do nghi xong: %s %s\n", sent ? "gui" : "CHUA NOI, bo", rj);
+        }
+      }
+    }
   }
   delay(2);
 }
@@ -239,6 +259,16 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
       blinkLeft = c.arg > 0 ? (int)c.arg : 5;
       blinkAt = millis();
       break;
+    case KT_CMD_REST_CHECK: {
+      long s = c.arg > 0 ? c.arg : 60;
+      if (s < 10 || s > 5L * KT_REST_MAX) { ok = false; break; }
+      memset(&rest, 0, sizeof(rest));
+      rest.seq = c.seq;
+      restOn = true;
+      restEnd = millis() + (uint32_t)s * 1000UL;
+      lastSend = millis();               // chu kỳ 5 s đầu tiên tính từ lúc nhận lệnh
+      break;
+    }
     default:
       ok = false;
   }

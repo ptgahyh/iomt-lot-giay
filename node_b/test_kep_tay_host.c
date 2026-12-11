@@ -93,6 +93,35 @@ int main(int argc, char** argv) {
   CHECK(!kt_parse_cmd("{\"seq\": 1, \"cmd\": 5}", &c));
   CHECK(!kt_parse_cmd("{\"seq\": 1, \"cmd\": \"blink", &c));
 
+  /* lệnh đo lúc nghỉ */
+  CHECK(kt_parse_cmd("{\"seq\":5,\"cmd\":\"rest_check\",\"arg\":60}", &c) && c.seq == 5 && c.cmd == KT_CMD_REST_CHECK && c.arg == 60);
+  {
+    int v[6] = {97, 95, 99, 96, 98, 94};
+    CHECK(kt_median(v, 5) == 97 && kt_median(v, 6) == 97 && kt_median(v, 0) == 0 && v[0] == 97);
+  }
+  {
+    kt_rest_t s;
+    char j[96];
+    memset(&s, 0, sizeof(s));
+    s.seq = 5;
+    kt_reading_t no = {1, 0, 0, 0, 0, 0, -1};          /* chưa kẹp ngón tay */
+    kt_reading_t warm = {2, 1, 0, 0, 0, 0, -1};        /* có ngón tay, chưa ra số */
+    kt_reading_t a = {3, 1, 1, 80, 1, 97, -1}, b = {4, 1, 1, 76, 1, 95, -1}, d = {5, 1, 1, 78, 1, 98, -1};
+    kt_rest_add(&s, &no);
+    kt_rest_add(&s, &warm);
+    CHECK(kt_rest_json(j, sizeof(j), &s) > 0 && !strcmp(j, "{\"seq\":5,\"n\":2,\"n_ok\":0,\"finger\":true}"));
+    kt_rest_add(&s, &a);
+    kt_rest_add(&s, &b);
+    kt_rest_add(&s, &d);
+    CHECK(kt_rest_json(j, sizeof(j), &s) > 0 &&
+          !strcmp(j, "{\"seq\":5,\"n\":5,\"n_ok\":3,\"finger\":true,\"hr\":78,\"spo2\":97}"));
+    memset(&s, 0, sizeof(s));
+    kt_rest_add(&s, &no);
+    kt_rest_add(&s, &no);
+    kt_rest_add(&s, &a);
+    CHECK(kt_rest_json(j, sizeof(j), &s) > 0 && !strcmp(j, "{\"seq\":0,\"n\":3,\"n_ok\":1,\"finger\":false}"));
+  }
+
   printf("%d/%d kiểm tra đạt\n", checks - fails, checks);
   return fails ? 1 : 0;
 }

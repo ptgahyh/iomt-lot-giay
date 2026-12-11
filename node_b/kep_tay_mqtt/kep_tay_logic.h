@@ -65,7 +65,52 @@ static inline int kt_hr_stable(const int* v, int n) {
   return hi - lo <= 15;
 }
 
-enum { KT_CMD_UNKNOWN = 0, KT_CMD_BUZZER_ON, KT_CMD_BUZZER_OFF, KT_CMD_SET_PERIOD, KT_CMD_BLINK };
+/* Lệnh "đo lúc nghỉ" (rest_check): gom các chu kỳ 5 s trong arg giây, gửi 1 kết quả lên iomt/wrist/<id>/rest:
+     {"seq":7,"n":12,"n_ok":9,"finger":true,"hr":78,"spo2":97}
+   n: số chu kỳ; n_ok: số chu kỳ có ngón tay và ra ít nhất 1 số hợp lệ.
+   hr, spo2: trung vị các chu kỳ hợp lệ, chỉ gửi khi có ít nhất 3 số.
+   finger: ngón tay có trên cảm biến ít nhất nửa số chu kỳ. */
+#define KT_REST_MAX 60     /* tối đa 60 chu kỳ = 300 s */
+
+typedef struct {
+  long seq;
+  int n, n_ok, n_finger, n_hr, n_spo2;
+  int hr[KT_REST_MAX], spo2[KT_REST_MAX];
+} kt_rest_t;
+
+static inline void kt_rest_add(kt_rest_t* s, const kt_reading_t* r) {
+  if (s->n >= KT_REST_MAX) return;
+  s->n++;
+  if (!r->finger) return;
+  s->n_finger++;
+  if (r->hr_valid) s->hr[s->n_hr++] = r->hr;
+  if (r->spo2_valid) s->spo2[s->n_spo2++] = r->spo2;
+  if (r->hr_valid || r->spo2_valid) s->n_ok++;
+}
+
+/* Trung vị n số (n <= KT_REST_MAX), không đổi mảng gốc. Số chẵn: lấy phần tử giữa phía trên. */
+static inline int kt_median(const int* v, int n) {
+  int t[KT_REST_MAX];
+  if (n <= 0) return 0;
+  if (n > KT_REST_MAX) n = KT_REST_MAX;
+  for (int i = 0; i < n; i++) {
+    int x = v[i], j = i;
+    for (; j > 0 && t[j - 1] > x; j--) t[j] = t[j - 1];
+    t[j] = x;
+  }
+  return t[n / 2];
+}
+
+static inline int kt_rest_json(char* out, size_t cap, const kt_rest_t* s) {
+  int n = snprintf(out, cap, "{\"seq\":%ld,\"n\":%d,\"n_ok\":%d,\"finger\":%s", s->seq, s->n, s->n_ok,
+                   s->n_finger * 2 >= s->n && s->n_finger > 0 ? "true" : "false");
+  if (s->n_hr >= 3 && n < (int)cap) n += snprintf(out + n, cap - n, ",\"hr\":%d", kt_median(s->hr, s->n_hr));
+  if (s->n_spo2 >= 3 && n < (int)cap) n += snprintf(out + n, cap - n, ",\"spo2\":%d", kt_median(s->spo2, s->n_spo2));
+  if (n < (int)cap) n += snprintf(out + n, cap - n, "}");
+  return n < (int)cap ? n : -1;
+}
+
+enum { KT_CMD_UNKNOWN = 0, KT_CMD_BUZZER_ON, KT_CMD_BUZZER_OFF, KT_CMD_SET_PERIOD, KT_CMD_BLINK, KT_CMD_REST_CHECK };
 
 typedef struct {
   long seq;
@@ -105,6 +150,7 @@ static inline int kt_parse_cmd(const char* json, kt_cmd_t* c) {
   else if (len == 10 && !strncmp(m, "buzzer_off", 10)) c->cmd = KT_CMD_BUZZER_OFF;
   else if (len == 10 && !strncmp(m, "set_period", 10)) c->cmd = KT_CMD_SET_PERIOD;
   else if (len == 5 && !strncmp(m, "blink", 5)) c->cmd = KT_CMD_BLINK;
+  else if (len == 10 && !strncmp(m, "rest_check", 10)) c->cmd = KT_CMD_REST_CHECK;
   const char* a = kt_find(json, "arg");
   c->arg = a ? strtol(a, NULL, 10) : 0;
   return 1;
