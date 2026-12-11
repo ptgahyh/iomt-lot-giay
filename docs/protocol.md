@@ -150,3 +150,4 @@ Giả lập tham khảo: `sim/bed_modbus_sim.py`.
 - Lệnh cho lót giày được trả lời ngay là "đã xếp hàng". Kết quả thật hiện ở telemetry `event_code` = `CMD_DONE` hoặc `CMD_FAILED`.
 - Telemetry của mỗi bản ghi có thêm `risk_score`, `risk_level`, `risk_reasons`.
 - Thuộc tính `status` có giá trị ONLINE, WARNING hoặc DISCONNECTED.
+- **Gateway ESP32 (`gateway_esp32/`, từ 11/12/2026) khác các ý trên:** gói miễn phí của ThingsBoard chỉ cho 5 thiết bị, nên gateway không tạo thiết bị con mà gửi cả 10 node vào chính thiết bị gateway (Device MQTT API, `v1/devices/me/...`). Tên số đo và thuộc tính kèm tên node viết liền, chữ thường: `bancan01_weight_total_kg`, `lotgiay02_left_share`, `keptay03_status`. Lệnh RPC gửi tới thiết bị gateway, params ghi node: `{"node": "bancan01", "arg": 5}`; trả lời `{"node": "...", "ok": true/false, "detail": "..."}`.

@@ -3,9 +3,9 @@
 
   Gateway chạy 3 luồng (task FreeRTOS) để việc chậm không làm trễ việc gấp:
     lora   (nhân 1, ưu tiên cao)  nhận gói, kiểm tra bảo mật, trả ACK trong vài chục ms
-    giuong (nhân 0, ưu tiên thấp) hỏi giường qua RS-485; giường không trả lời thì chờ tới 2 s
+    bancan (nhân 0, ưu tiên thấp) hỏi bàn cân qua RS-485; bàn cân không trả lời thì chờ tới 2 s
     loop   (nhân 1)               broker MQTT cho kẹp tay, chấm điểm, ThingsBoard, theo dõi node
-  Hai luồng lora và giuong gửi kết quả về loop qua hàng đợi itemQ.
+  Hai luồng lora và bancan gửi kết quả về loop qua hàng đợi itemQ.
 */
 #pragma once
 #include <Arduino.h>
@@ -13,14 +13,16 @@
 #include "gw_logic.h"
 #include "iomt_packet.h"
 
-enum ItemType : uint8_t { IT_INSOLE, IT_BED, IT_EVENT, IT_CMD_RESULT };
+enum ItemType : uint8_t { IT_INSOLE, IT_SCALE, IT_EVENT, IT_CMD_RESULT };
+
+#define SCALE_N_REG 10                 // bàn cân: đọc thanh ghi 0..9
 
 struct Item {
   ItemType type;
   uint8_t node_id;               // 0 = không gắn với node nào (vd. node lạ)
   union {
     struct { iomt_summary_t s; uint16_t fcnt; int16_t rssi; float snr; bool alarm; } ins;
-    struct { uint16_t reg[5]; } bed;
+    struct { uint16_t reg[SCALE_N_REG]; } scale;
     struct { char level[9]; char code[14]; char msg[72]; } ev;
     struct { int32_t rpc_id; bool ok; char detail[48]; } res;
   };

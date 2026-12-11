@@ -1,16 +1,16 @@
 # Gateway trên 1 con ESP32
 
-Thay cho chương trình Python trên laptop / Raspberry Pi (thư mục `gateway/`). Lót giày, kẹp tay, giường và `docs/protocol.md` giữ nguyên.
+Thay cho chương trình Python trên laptop / Raspberry Pi (thư mục `gateway/`). Lót giày, kẹp tay và `docs/protocol.md` giữ nguyên. Node C là bàn cân thật (`node_c/ban_can_modbus`), thay cho giường giả lập.
 
 ```
 lót giày 01 (thật) ─────────────┐
 node giả LoRa (5 lót giày 02–06) ┴─ LoRa 433 ──┐
 kẹp tay 01 (thật) ──────────────┐              │
 laptop: 2 kẹp tay giả (22, 23) ─┴─ Wi-Fi/MQTT ─┼──> ESP32 gateway ──Wi-Fi điện thoại──> ThingsBoard
-laptop: giường giả (31) ─────────── RS-485 ────┘     (192.168.4.1)
+bàn cân (31, thật) ──────────────── RS-485 ────┘     (192.168.4.1)
 ```
 
-**10 node:** 6 lót giày (id 1–6), 3 kẹp tay (21–23), 1 giường (31). Sổ đăng ký nằm trong `cau_hinh.h`.
+**10 node:** 6 lót giày (id 1–6), 3 kẹp tay (21–23), 1 bàn cân (31). Sổ đăng ký nằm trong `cau_hinh.h`.
 
 ## Phần cứng
 
@@ -19,7 +19,7 @@ laptop: giường giả (31) ─────────── RS-485 ───�
 | ESP32 DevKit | 2 | 1 làm gateway, 1 làm node giả LoRa |
 | Ra-02 SX1278 433 MHz + anten | 2 | 1 cho gateway, 1 cho node giả |
 | Module TTL–RS485 **loại 3,3 V** | 1 | **cần mua**. Vd. module chip MAX3485, hoặc loại tự đổi chiều ghi hỗ trợ 3,3 V. Module MAX485 thường chạy 5 V, cắm thẳng vào ESP32 dễ hỏng chân RX |
-| Dây USB–RS485 (CH340) | 1 | đã có, cắm laptop để chạy giường giả |
+| Dây USB–RS485 (CH340) | 1 | đã có, chỉ cần khi thử bằng giường giả trên laptop thay cho bàn cân |
 
 ### Nối dây gateway
 
@@ -34,7 +34,11 @@ laptop: giường giả (31) ─────────── RS-485 ───�
 | RST | GPIO 14 | | | |
 | DIO0 | GPIO 26 | | | |
 
-Hai đầu dây RS-485: **A nối A, B nối B** (module gateway ↔ dây USB–RS485 của laptop).
+Hai đầu dây RS-485: **A nối A, B nối B** (module gateway ↔ module bàn cân).
+
+Thử khi chưa có module: nối thẳng gateway với bàn cân bằng 3 dây, gateway GPIO 17 → bàn cân GPIO 26,
+bàn cân GPIO 27 → gateway GPIO 16, GND ↔ GND. Không nối 3V3 của 2 mạch vào nhau (mỗi mạch đã có nguồn USB riêng).
+Cách này chỉ dùng trên bàn vì không có lớp RS-485.
 
 **Luôn gắn anten trước khi cấp điện.**
 
@@ -71,7 +75,7 @@ Mở Serial Monitor 115200 của gateway, phải thấy:
 
 ## Chạy demo đủ 10 node
 
-1. Cắm điện gateway, node giả LoRa và lót giày thật.
+1. Cắm điện gateway, node giả LoRa, lót giày thật và bàn cân. Không có bàn cân thì chạy giường giả `sim\bed_modbus_sim.py` ở bước 2.
 2. Laptop nối Wi-Fi `IoMT-GW`. Mở 2 cửa sổ cmd ở thư mục gốc repo, chạy (cần `pip install -r gateway/requirements.txt` một lần):
    ```bat
    python sim\wrist_mqtt_sim.py --host 192.168.4.1 --ids 22 23 --password pw{id}
@@ -91,15 +95,15 @@ Serial Monitor của gateway in:
 
 Chép các dòng này làm số liệu cho báo cáo.
 
-Lệnh từ web ThingsBoard dùng như cũ (`docs/protocol.md` mục 10).
+**ThingsBoard:** gói miễn phí chỉ cho 5 thiết bị, nên cả 10 node gửi chung vào 1 thiết bị là gateway. Tên số đo kèm tên node viết liền, chữ thường, ví dụ `bancan01_weight_total_kg`, `lotgiay01_left_share`, `keptay02_spo2`; thuộc tính `bancan01_status`. Lệnh gửi tới thiết bị gateway, ghi node trong params, ví dụ trong widget RPC debug terminal: `tare {"node":"bancan01"}`, `blink {"node":"keptay02","arg":3}`. Chi tiết: `docs/protocol.md` mục 10.
 
 ## Gateway làm gì (ứng với yêu cầu đồ án)
 
 | Yêu cầu | Ở đâu |
 |---|---|
-| ≥ 3 loại kết nối | LoRa `lora_gw.h`, Wi-Fi/MQTT `kep_tay_mqtt.h`, RS-485/Modbus `giuong_modbus.h` |
+| ≥ 3 loại kết nối | LoRa `lora_gw.h`, Wi-Fi/MQTT `kep_tay_mqtt.h`, RS-485/Modbus `ban_can_modbus.h` |
 | Hai chiều | LoRa: lệnh đi kèm ACK. MQTT: topic `cmd` / `ack`. Modbus: ghi thanh ghi 10 |
-| Edge computing | `gw_logic.h`: chấm điểm nguy cơ, kiểm tra chéo ngã với giường, theo dõi ONLINE/WARNING/DISCONNECTED |
+| Edge computing | `gw_logic.h`: chấm điểm nguy cơ, theo dõi ONLINE/WARNING/DISCONNECTED |
 | Quản lý 10 node | sổ đăng ký `cau_hinh.h`; LoRa chia khe tdma |
 | Bảo mật | LoRa: MIC AES-CMAC, chống phát lại (fcnt lưu flash), chặn node lạ. MQTT: mật khẩu riêng từng kẹp tay; kẹp tay chỉ ghi được và chỉ đọc được topic của chính nó |
 
@@ -113,9 +117,11 @@ Lệnh từ web ThingsBoard dùng như cũ (`docs/protocol.md` mục 10).
 | Nonce HELLO đã dùng | nhớ tất cả | nhớ 8 cái gần nhất mỗi node |
 | Chế độ LoRa | free / tdma / poll | free / tdma (bỏ poll vì chỉ là phương án lùi) |
 
-Ngưỡng nguy cơ giữ nguyên bản Python, vẫn là **ngưỡng tạm, cần nhóm duyệt**.
+Ngưỡng nguy cơ của lót giày và kẹp tay giữ nguyên bản Python, vẫn là **ngưỡng tạm, cần nhóm duyệt**.
 
-Gateway chưa có giờ (chưa nối Internet) thì bỏ qua 2 luật "ban đêm" của giường.
+Bàn cân (11/12/2026): bỏ 2 luật "ban đêm" của giường và luật kiểm tra chéo ngã với giường. Bàn cân chỉ đo đầu/cuối buổi
+nên chỉ báo khi cảm biến lỗi. Gateway đọc thanh ghi 0–9 và gửi thêm `left_pct`, `cop_ap`, `cop_ml`, `heel_kg`, `toe_kg`,
+`scale_state` (EMPTY / STANDING / ERROR). Lệnh từ web cho bàn cân chỉ có `tare` (trừ bì).
 
 ## Trạng thái
 
@@ -132,5 +138,17 @@ Gateway chưa có giờ (chưa nối Internet) thì bỏ qua 2 luật "ban đêm
   - Chưa thấy Lot giay 02/04/05 và Giuong 01 trên web (các node này chưa chạy). Cột State "Active" của ThingsBoard không phản ánh node có chạy hay không; xem thuộc tính `status`.
   - Đã sửa 3 lỗi khi thử: core 3.3.12 reset (assert `udp_new_ip_type`) nếu nối ThingsBoard lúc NTP đang tra DNS → chỉ nối sau khi có giờ; NTP bật lúc chưa có IP thì không bao giờ có giờ → bật khi có IP; router nhà từ chối lần nối Wi-Fi đầu (lỗi 202) và core thôi thử → gateway tự nối lại mỗi 15 s.
   - RAM: bản đầu giảm đều 191 716 → 166 284 B trong 12 phút, vì ô hàng chờ cloud gửi xong vẫn giữ vùng nhớ cũ (`m.json = String()` của core không trả RAM). Đã sửa; đo lại 6 phút (phút 6–12, gửi 150 bản ghi): RAM trống đứng yên 184 044–185 848 B.
-- **Chưa thử:** chế độ tdma, kẹp tay thật, giường RS-485 (chưa có module 3,3 V).
+- **Bàn cân thật qua Modbus RTU (11/12/2026), nối thẳng TTL, chưa qua module RS-485:** 3 dây, GPIO 26 bàn cân → GPIO 17 gateway, GPIO 27 bàn cân → GPIO 16 gateway, GND chung; 9600 8N1, địa chỉ 1, hỏi mỗi 2 s.
+  - Lần đầu cắm sai dây: 0 ok / 15 lỗi mỗi phút. Sửa dây xong: 30 ok / 0 lỗi mỗi phút, chạy 3 phút liền ok 89 lỗi 0.
+  - Bàn cân trống, ngay sau trừ bì (lệnh `tare` gõ qua cổng USB bàn cân): tổng 1,2–1,6 kg, dồn hết ở tấm phải (load cell O4 lệch gần 1 kg). Sau khi người bước xuống: 0–0,5 kg.
+  - Người 59,4 kg đứng 2 chân, 39 lần đọc (~80 s): tổng 59,0–61,2 kg, trung bình 59,8 kg; `scale_state` STANDING; % trái trung bình 50,7 (đứng đều 47–54 %, khi dồn sang trái lên 62 %, lúc bước lên/xuống bằng 1 chân 97–99 %). CoP trước–sau −165…155, trái–phải −248…395 (đơn vị theo thanh ghi bàn cân).
+  - Đo lại cùng ngày, cân nặng người đo đúng là 59,8 kg; trừ bì (gõ `tare` qua cổng USB bàn cân) ngay trước khi đứng:
+    - Bàn cân trống trước khi đứng: 0–0,4 kg.
+    - Đứng 2 chân khoảng 76 s, 38 lần đọc: trung bình **59,3 kg (sai −0,5 kg, −0,9 %)**, từng lần đọc 56,7–61,7 kg (độ lệch chuẩn 1,3 kg; lệch nhiều lúc người lắc, dồn chân). % trái trung vị 49 %.
+    - Lần đứng ngắn trước đó (~10 s, 6 lần đọc): trung bình 59,9 kg.
+    - Sau khi bước xuống: còn 0,4–0,8 kg (đứng 10 s) và 1,6–2,4 kg (đứng 80 s), dồn ở tấm phải. Đúng hiện tượng trôi điểm 0 đã biết: phải trừ bì trước mỗi lượt đo.
+    - Modbus suốt buổi: 324 ok, 0 lỗi.
+  - ThingsBoard: không tạo được thiết bị "Ban can 01" vì gói miễn phí giới hạn 5 thiết bị, tài khoản đã có 7/5. Vì vậy đã đổi sang gửi cả 10 node vào 1 thiết bị gateway (xem mục trên). Thử lại bản này 3 phút: gửi 61 bản ghi, không bỏ bản nào, không mất kết nối; bàn cân 59 ok 0 lỗi; RAM trống 190 056–193 340 B. Lệnh `tare {"node":"bancan01"}` từ RPC debug terminal: web nhận `{"node":"Ban can 01","ok":true,"detail":"ban can da nhan"}`.
+  - Các thiết bị con cũ (Lot giay 01/03/06, Kep tay 01–03) trên ThingsBoard không còn nhận dữ liệu.
+- **Chưa thử:** chế độ tdma, kẹp tay thật, bàn cân qua module RS-485 (module về 16–17/12).
 - **Lưu ý Wi-Fi:** khi gateway không tìm thấy Wi-Fi điện thoại, nó quét kênh liên tục, kẹp tay có thể rớt mạng. Không có Internet thì để `STA_SSID ""` trong `bi_mat.h` (hoặc xóa `bi_mat.h`).

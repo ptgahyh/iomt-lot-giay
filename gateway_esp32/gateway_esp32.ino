@@ -7,9 +7,9 @@
   3 loại kết nối với node:
     LoRa 433 MHz   lót giày (6 node: 1 thật + 5 giả)       lora_gw.h
     Wi-Fi / MQTT   kẹp tay  (3 node: 1 thật + 2 giả)        kep_tay_mqtt.h
-    RS-485 Modbus  giường   (1 node, giả lập trên laptop)   giuong_modbus.h
-  Edge computing: chấm điểm nguy cơ, kiểm tra chéo ngã với giường, theo dõi node mất kết nối (gw_logic.h).
-  Cloud: ThingsBoard qua Gateway MQTT API, nhận lệnh từ web (RPC), giữ tạm dữ liệu khi mất mạng.
+    RS-485 Modbus  bàn cân  (1 node thật)                   ban_can_modbus.h
+  Edge computing: chấm điểm nguy cơ, theo dõi node mất kết nối (gw_logic.h).
+  Cloud: ThingsBoard, cả 10 node gửi chung vào 1 thiết bị (gateway), nhận lệnh từ web (RPC), giữ tạm dữ liệu khi mất mạng.
 
   Thư viện (Tools > Manage Libraries): RadioLib 7.8.1, PicoMQTT 1.3.0, ModbusMaster 2.0.1, ArduinoJson 7.4.3.
   Core: esp32 3.3.12. Cấu hình: cau_hinh.h. Hướng dẫn: README.md cùng thư mục.
@@ -18,7 +18,7 @@
 #include <time.h>
 #include "chung.h"
 #include "lora_gw.h"
-#include "giuong_modbus.h"
+#include "ban_can_modbus.h"
 #include "kep_tay_mqtt.h"
 
 QueueHandle_t itemQ;
@@ -56,12 +56,23 @@ static bool tbUp = false;
 
 static bool timeKnown() { return time(nullptr) > 1700000000; }
 
-static int localHour() {
-  if (!timeKnown()) return -1;
-  time_t now = time(nullptr);
-  struct tm t;
-  localtime_r(&now, &t);
-  return t.tm_hour;
+// Gói miễn phí của ThingsBoard chỉ cho 5 thiết bị, nên cả 10 node gửi chung vào 1 thiết bị là gateway.
+// Tên số đo kèm tên node viết liền, chữ thường: "Ban can 01" + weight_total_kg -> bancan01_weight_total_kg.
+static String nodeKey(const char* name) {
+  String k;
+  for (const char* p = name; *p; p++)
+    if (isalnum((unsigned char)*p)) k += (char)tolower((unsigned char)*p);
+  return k;
+}
+
+static String withPrefix(const char* name, const String& json) {
+  JsonDocument in, out;
+  deserializeJson(in, json);
+  String pre = nodeKey(name) + "_";
+  for (JsonPair kv : in.as<JsonObject>()) out[pre + kv.key().c_str()] = kv.value();
+  String s;
+  serializeJson(out, s);
+  return s;
 }
 
 // Gửi tối đa vài bản ghi mỗi lượt loop để không chặn broker kẹp tay lâu
@@ -71,16 +82,14 @@ static void cloudFlush() {
     CloudMsg& m = cloudQ[cqHead];
     const NodeCfg* n = nodeById(m.node_id);
     uint64_t ts = (uint64_t)time(nullptr) * 1000ULL - (millis() - m.t_ms);
+    String values = n ? withPrefix(n->name, m.json) : m.json;
     String topic, body;
-    if (m.kind == CK_TELE && n) {
-      topic = "v1/gateway/telemetry";
-      body = String("{\"") + n->name + "\":[{\"ts\":" + String(ts) + ",\"values\":" + m.json + "}]}";
-    } else if (m.kind == CK_ATTR && n) {
-      topic = "v1/gateway/attributes";
-      body = String("{\"") + n->name + "\":" + m.json + "}";
+    if (m.kind == CK_ATTR) {
+      topic = "v1/devices/me/attributes";
+      body = values;
     } else {
       topic = "v1/devices/me/telemetry";
-      body = String("[{\"ts\":") + String(ts) + ",\"values\":" + m.json + "}]";
+      body = String("[{\"ts\":") + String(ts) + ",\"values\":" + values + "}]";
     }
     if (!tb.publish(topic, body)) return;   // lỗi: giữ lại, lượt sau gửi tiếp
     cloudSent++;
@@ -91,15 +100,14 @@ static void cloudFlush() {
 }
 
 static void rpcReply(const char* device, int32_t rpc_id, bool ok, const char* detail) {
-  if (!tbUp) return;
+  if (!tbUp || rpc_id < 0) return;
   JsonDocument d;
-  d["device"] = device;
-  d["id"] = rpc_id;
-  d["data"]["ok"] = ok;
-  d["data"]["detail"] = detail;
+  d["node"] = device;
+  d["ok"] = ok;
+  d["detail"] = detail;
   String s;
   serializeJson(d, s);
-  tb.publish("v1/gateway/rpc", s);
+  tb.publish(String("v1/devices/me/rpc/response/") + rpc_id, s);
 }
 
 void cmdResultToCloud(uint8_t node_id, int32_t rpc_id, bool ok, const char* detail) {
@@ -108,22 +116,24 @@ void cmdResultToCloud(uint8_t node_id, int32_t rpc_id, bool ok, const char* deta
 }
 
 // ================================================================= lệnh từ web (RPC)
-// method: buzzer_on, buzzer_off, set_period, blink, tare. params: 5 hoặc {"arg": 5}
+// Lệnh gửi tới thiết bị gateway, chỉ rõ node trong params:
+//   method: buzzer_on, buzzer_off, set_period, blink, tare
+//   params: {"node": "bancan01", "arg": 5}   (node ghi "bancan01" hoặc "Ban can 01" đều được)
 static void onRpc(char* topic, char* payload) {
+  const char* slash = strrchr(topic, '/');
+  int32_t rpc_id = slash ? atol(slash + 1) : -1;
   JsonDocument d;
   if (deserializeJson(d, payload)) return;
-  const char* device = d["device"];
-  JsonObject data = d["data"];
-  if (!device || data.isNull() || data["method"].isNull()) return;   // là câu trả lời của chính gateway
-  int32_t rpc_id = data["id"] | -1;
-  const char* method = data["method"];
-  JsonVariant p = data["params"];
-  int arg = p.is<int>() ? p.as<int>() : (p["arg"] | (p["seconds"] | 0));
+  const char* method = d["method"] | "";
+  JsonVariant p = d["params"];
+  const char* device = p["node"] | "";
+  int arg = p["arg"] | (p["seconds"] | 0);
 
   const NodeCfg* n = nullptr;
   for (int i = 0; i < N_NODES; i++)
-    if (strcmp(NODES[i].name, device) == 0) n = &NODES[i];
-  if (!n) { rpcReply(device, rpc_id, false, "khong biet thiet bi nay"); return; }
+    if (!strcmp(NODES[i].name, device) || nodeKey(NODES[i].name) == device) n = &NODES[i];
+  if (!n) { rpcReply(device, rpc_id, false, "params.node khong dung ten node"); return; }
+  device = n->name;
   Serial.printf("# RPC %s %s arg %d\n", device, method, arg);
 
   if (n->kind == K_INSOLE) {
@@ -139,27 +149,19 @@ static void onRpc(char* topic, char* payload) {
     if (!known) { rpcReply(device, rpc_id, false, "kep tay khong ho tro lenh nay"); return; }
     if (!wristSendCommand(n->id, method, arg, rpc_id)) rpcReply(device, rpc_id, false, "khong gui duoc");
   } else {
-    uint16_t v = !strcmp(method, "buzzer_off") ? 1 : !strcmp(method, "buzzer_on") ? 2 : !strcmp(method, "tare") ? 3 : 0;
-    if (!v) { rpcReply(device, rpc_id, false, "giuong khong ho tro lenh nay"); return; }
-    if (!bedQueueCommand(n->id, v, rpc_id)) rpcReply(device, rpc_id, false, "hang doi lenh day");
+    if (strcmp(method, "tare")) { rpcReply(device, rpc_id, false, "ban can chi nhan lenh tare"); return; }
+    if (!scaleQueueCommand(n->id, 3, rpc_id)) rpcReply(device, rpc_id, false, "hang doi lenh day");
   }
 }
 
 static void onTbConnected() {
   tbUp = true;
   Serial.println("# da noi ThingsBoard");
-  for (int i = 0; i < N_NODES; i++) {
-    static const char* kindName[] = {"insole", "wrist", "bed"};
-    String s = String("{\"device\":\"") + NODES[i].name + "\",\"type\":\"" + kindName[NODES[i].kind] + "\"}";
-    tb.publish("v1/gateway/connect", s);
-  }
 }
 
 // ================================================================= xử lý dữ liệu (edge computing)
 static uint32_t lastSeen[N_NODES];
 static NodeStatus status[N_NODES];
-static uint16_t lastBedState[N_NODES];
-static bool hasBedState[N_NODES];
 
 static void setStatus(int i, NodeStatus st) {
   if (status[i] == st) return;
@@ -180,17 +182,6 @@ static void monitorTick() {
   for (int i = 0; i < N_NODES; i++) {
     if (status[i] == ST_NEVER) continue;
     setStatus(i, status_by_age(millis() - lastSeen[i], NODES[i].period_s, WARN_AFTER, LOST_AFTER));
-  }
-}
-
-// Ngã nhưng giường của cùng bệnh nhân vẫn báo đang nằm -> có thể báo nhầm
-static void crossCheckFall(const NodeCfg& n, Risk& rk) {
-  for (int i = 0; i < N_NODES; i++) {
-    if (NODES[i].kind != K_BED || strcmp(NODES[i].patient, n.patient) != 0 || !hasBedState[i]) continue;
-    if (lastBedState[i] == 1 && status[i] != ST_DISCONNECTED)
-      rk.add(rk.score, "giuong van bao dang nam: kiem tra lai, co the bao nham");
-    else if (lastBedState[i] == 0 || lastBedState[i] == 2)
-      rk.add(rk.score, "giuong bao khong co nguoi nam: kha nang nga cao");
   }
 }
 
@@ -234,28 +225,28 @@ static void processInsole(const Item& it) {
   v["snr"] = it.ins.snr;
   Risk rk = {};
   risk_insole(s.flags, s.activity, s.left_share, rk);
-  const NodeCfg* n = nodeById(it.node_id);
-  if (n && (s.flags & IOMT_FLAG_FALL)) crossCheckFall(*n, rk);
   finishReading(it.node_id, v, rk, it.ins.alarm);
 }
 
-static void processBed(const Item& it) {
-  const uint16_t* r = it.bed.reg;
-  int i = nodeIndex(it.node_id);
+static void processScale(const Item& it) {
+  const uint16_t* r = it.scale.reg;
   seen(it.node_id);
-  lastBedState[i] = r[2];
-  hasBedState[i] = true;
   JsonDocument v;
   v["weight_left_kg"] = r[0] / 10.0;
   v["weight_right_kg"] = r[1] / 10.0;
   v["weight_total_kg"] = (r[0] + r[1]) / 10.0;
-  v["bed_state"] = bed_state_name(r[2]);
+  v["scale_state"] = scale_state_name(r[2]);
   v["hx711_left_err"] = (bool)(r[3] & 1);
   v["hx711_right_err"] = (bool)(r[3] & 2);
   v["not_tared"] = (bool)(r[3] & 4);
   v["heartbeat"] = r[4];
+  v["left_pct"] = r[5] / 10.0;                 // % trọng lượng trên chân trái
+  v["cop_ap"] = (int16_t)r[6];                 // CoP trước-sau, phần nghìn: -1000 gót, +1000 mũi
+  v["cop_ml"] = (int16_t)r[7];                 // CoP trái-phải, phần nghìn: -1000 trái, +1000 phải
+  v["heel_kg"] = r[8] / 10.0;
+  v["toe_kg"] = r[9] / 10.0;
   Risk rk = {};
-  risk_bed(r[2], r[3], localHour(), rk);
+  risk_scale(r[3], rk);
   finishReading(it.node_id, v, rk, false);
 }
 
@@ -287,9 +278,9 @@ static void report() {
   int online = 0;
   for (int i = 0; i < N_NODES; i++) online += status[i] == ST_ONLINE;
   Serial.printf("# node ONLINE %d/%d | cho gui cloud %d (bo %lu, da gui %lu) | kep tay noi %d, tu choi %lu | "
-                "giuong ok %lu loi %lu\n",
+                "ban can ok %lu loi %lu\n",
                 online, N_NODES, cqCount, (unsigned long)cloudDropped, (unsigned long)cloudSent,
-                broker.connectedCount(), (unsigned long)broker.rejected, (unsigned long)bedOk, (unsigned long)bedErr);
+                broker.connectedCount(), (unsigned long)broker.rejected, (unsigned long)scaleOk, (unsigned long)scaleErr);
   Serial.print("# LoRa");
   for (int v = 0; v < V_COUNT; v++) Serial.printf(" %s=%lu", VERDICT_NAME[v], (unsigned long)loraVerdicts[v]);
   if (ackCount)
@@ -323,13 +314,13 @@ void setup() {
   if (strlen(TB_TOKEN)) {
     tb.connected_callback = onTbConnected;
     tb.disconnected_callback = [] { tbUp = false; Serial.println("# mat ket noi ThingsBoard, du lieu giu tam"); };
-    tb.subscribe("v1/gateway/rpc", onRpc);
+    tb.subscribe("v1/devices/me/rpc/request/+", onRpc);
   } else {
     Serial.println("# TB_TOKEN trong: khong len ThingsBoard");
   }
 
   wristBegin();
-  bedBegin();
+  scaleBegin();
   loraBegin();
   Serial.printf("# san sang: %d node\n", N_NODES);
 }
@@ -370,7 +361,7 @@ void loop() {
   while (xQueueReceive(itemQ, &it, 0) == pdTRUE) {
     switch (it.type) {
       case IT_INSOLE: processInsole(it); break;
-      case IT_BED: processBed(it); break;
+      case IT_SCALE: processScale(it); break;
       case IT_EVENT: processEvent(it); break;
       case IT_CMD_RESULT: cmdResultToCloud(it.node_id, it.res.rpc_id, it.res.ok, it.res.detail); break;
     }

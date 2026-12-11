@@ -117,8 +117,6 @@ struct Risk {
   const char* level() const { return score >= 70 ? "ALARM" : score >= 30 ? "WARNING" : "NORMAL"; }
 };
 
-static inline bool is_night(int hour) { return hour >= 22 || (hour >= 0 && hour < 6); }
-
 // activity: 3 = WALKING. flags theo protocol.md mục 3.
 static inline void risk_insole(uint8_t flags, uint8_t activity, uint8_t left_share, Risk& r) {
   if (flags & 0x01) r.add(100, "phat hien nga");
@@ -146,17 +144,16 @@ static inline void risk_wrist(bool finger_off, int hr, int spo2, Risk& r) {
   }
 }
 
-// state: 0 trống, 1 nằm, 2 ngồi mép giường, 3 chưa rõ. hour = -1 nếu chưa có giờ (chưa nối Internet).
-static inline void risk_bed(uint16_t state, uint16_t err_flags, int hour, Risk& r) {
-  if (hour >= 0 && is_night(hour)) {
-    if (state == 0) r.add(60, "roi giuong ban dem");
-    else if (state == 2) r.add(35, "ngoi mep giuong ban dem");
-  }
-  if (err_flags & 0x03) r.add(20, "cam bien can loi");
+// Bàn cân chỉ đo khi người bệnh đứng lên lúc đầu/cuối buổi, không theo dõi liên tục,
+// nên chỉ báo khi cảm biến lỗi. err_flags: bit0 HX711 trái, bit1 HX711 phải.
+static inline void risk_scale(uint16_t err_flags, Risk& r) {
+  if (err_flags & 0x03) r.add(20, "cam bien ban can loi");
 }
 
-static const char* const BED_STATE_NAME[] = {"EMPTY", "LYING", "SITTING_EDGE", "UNKNOWN"};
-static inline const char* bed_state_name(uint16_t s) { return s < 4 ? BED_STATE_NAME[s] : "INVALID"; }
+// Thanh ghi 2 của bàn cân: 0 trống, 1 có người đứng, 3 có lỗi
+static inline const char* scale_state_name(uint16_t s) {
+  return s == 0 ? "EMPTY" : s == 1 ? "STANDING" : s == 3 ? "ERROR" : "INVALID";
+}
 
 // ================================================================= 4. trạng thái node (monitor.py)
 enum NodeStatus : uint8_t { ST_NEVER, ST_ONLINE, ST_WARNING, ST_DISCONNECTED };
@@ -227,14 +224,12 @@ static inline int gw_selftest(void (*print)(const char*)) {
   risk_wrist(true, 200, 70, r);
   expect(r.score == 0, "khong dat ngon tay = 0");
   r = {};
-  risk_bed(0, 0, 23, r);
-  expect(r.score == 60, "roi giuong 23h = 60");
+  risk_scale(0x02, r);
+  expect(r.score == 20, "ban can loi HX711 = 20");
   r = {};
-  risk_bed(0, 0, 14, r);
-  expect(r.score == 0, "roi giuong 14h = 0");
-  r = {};
-  risk_bed(0, 0, -1, r);
-  expect(r.score == 0, "chua co gio thi bo qua");
+  risk_scale(0x04, r);
+  expect(r.score == 0, "chua tru bi khong tinh diem");
+  expect(!strcmp(scale_state_name(1), "STANDING"), "trang thai 1 = STANDING");
 
   // trạng thái
   expect(status_by_age(5000, 60, 2, 4) == ST_ONLINE, "ONLINE");

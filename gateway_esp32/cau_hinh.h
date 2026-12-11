@@ -53,14 +53,14 @@
 static const uint8_t NET_KEY[16] = {0x2B, 0x7E, 0x15, 0x16, 0x28, 0xAE, 0xD2, 0xA6,
                                     0xAB, 0xF7, 0x15, 0x88, 0x09, 0xCF, 0x4F, 0x3C};
 
-// ----------------------------------------------------------------- RS-485 (giường, Modbus RTU)
+// ----------------------------------------------------------------- RS-485 (bàn cân, Modbus RTU)
 // Module TTL-RS485 loại 3,3 V. Loại tự đổi chiều thì để PIN_RS485_DE = -1.
 // Loại có chân DE/RE (vd. MAX3485): nối DE và RE chung vào 1 chân, điền số chân đó.
 #define PIN_RS485_RX 16              // nối chân RO / RXD của module
 #define PIN_RS485_TX 17              // nối chân DI / TXD của module
 #define PIN_RS485_DE -1
-#define BED_BAUD 9600
-#define BED_POLL_MS 2000             // hỏi giường mỗi 2 s
+#define SCALE_BAUD 9600
+#define SCALE_POLL_MS 2000           // hỏi bàn cân mỗi 2 s
 
 // ----------------------------------------------------------------- theo dõi node
 #define WARN_AFTER 2.0f              // quá 2 chu kỳ không nghe thấy -> WARNING
@@ -69,9 +69,9 @@ static const uint8_t NET_KEY[16] = {0x2B, 0x7E, 0x15, 0x16, 0x28, 0xAE, 0xD2, 0x
 // ----------------------------------------------------------------- sổ đăng ký 10 node
 // insole: key 16 byte (KHÓA THỬ, giống config.example.toml) và slot (tdma).
 // wrist:  pass là mật khẩu MQTT; username = id; client id phải bắt đầu bằng "wrist<id>".
-// bed:    unit là địa chỉ Modbus.
-// patient: nối các node của cùng một bệnh nhân (kiểm tra chéo ngã với giường).
-enum Kind : uint8_t { K_INSOLE, K_WRIST, K_BED };
+// scale:  unit là địa chỉ Modbus.
+// patient: bệnh nhân đeo node. Bàn cân dùng chung cho mọi bệnh nhân nên để trống.
+enum Kind : uint8_t { K_INSOLE, K_WRIST, K_SCALE };
 
 struct NodeCfg {
   uint8_t id;
@@ -79,7 +79,7 @@ struct NodeCfg {
   Kind kind;
   uint16_t period_s;     // chu kỳ gửi bình thường, để tính WARNING / DISCONNECTED
   uint8_t slot;          // insole + tdma
-  uint8_t unit;          // bed
+  uint8_t unit;          // scale
   const char* patient;
   uint8_t key[16];       // insole
   const char* pass;      // wrist
@@ -102,7 +102,7 @@ static const NodeCfg NODES[] = {
     // 2 kẹp tay giả chạy trên laptop: sim/wrist_mqtt_sim.py
     {22, "Kep tay 02", K_WRIST, 5, 0, 0, "BN02", NOKEY, "pw22"},
     {23, "Kep tay 03", K_WRIST, 5, 0, 0, "BN03", NOKEY, "pw23"},
-    // giường giả lập trên laptop qua dây USB-RS485: sim/bed_modbus_sim.py
-    {31, "Giuong 01", K_BED, 2, 0, 1, "BN01", NOKEY, nullptr},
+    // bàn cân thật: node_c/ban_can_modbus (thử không có bàn cân: sim/bed_modbus_sim.py qua dây USB-RS485)
+    {31, "Ban can 01", K_SCALE, 2, 0, 1, "", NOKEY, nullptr},
 };
 static const int N_NODES = sizeof(NODES) / sizeof(NODES[0]);
