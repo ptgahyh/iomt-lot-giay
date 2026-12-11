@@ -8,7 +8,7 @@
 #include <Arduino.h>
 #include "cau_hinh.h"
 
-#define N_REG 11      // thanh ghi 0..10
+#define N_REG 19      // thanh ghi 0..18 (11..18 = kg từng load cell)
 #define REG_LENH 10
 
 uint16_t reg[N_REG];

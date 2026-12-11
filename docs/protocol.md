@@ -144,6 +144,7 @@ laptop -> ESP32:  TX 810101000000B7C0707A          (hex liền, không dấu cá
 | 8 | bàn cân: tổng kg gót (cả 2 tấm), đơn vị 0,1 kg |
 | 9 | bàn cân: tổng kg mũi (cả 2 tấm), đơn vị 0,1 kg |
 | 10 | lệnh (ghi): 1 tắt còi · 2 bật còi · 3 trừ bì. Thiết bị làm xong thì tự đưa về 0. Bàn cân không có còi, nhận 1 và 2 nhưng không làm gì |
+| 11–18 | bàn cân: kg từng load cell O0…O7 (hiện trên dashboard là S1…S8), đơn vị 0,1 kg. Gót = S1–S4, mũi = S5–S8; tấm trái = S1, S2, S7, S8; tấm phải = S3–S6 |
 
 Giả lập tham khảo: `sim/bed_modbus_sim.py`.
 

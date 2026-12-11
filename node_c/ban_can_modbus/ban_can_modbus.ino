@@ -23,6 +23,7 @@ enum {
   R_KG_TRAI, R_KG_PHAI, R_TRANG_THAI, R_LOI, R_NHIP,
   R_PT_TRAI, R_COP_TS, R_COP_TP, R_KG_GOT, R_KG_MUI
 };
+#define R_CELL 11   // thanh ghi 11..18 = kg load cell O0..O7 (= S1..S8 trên dashboard), đơn vị 0,1 kg
 
 static long raw[8];        // số đếm thô vừa đọc
 static long offset_[8];    // số đếm lúc trống (trừ bì)
@@ -132,6 +133,7 @@ static void capNhatThanhGhi() {
   reg[R_COP_TP] = coNguoi ? (uint16_t)(int16_t)lroundf(constrain((phai - trai) / tc, -1.f, 1.f) * 1000) : 0;
   reg[R_KG_GOT] = kgReg(got);
   reg[R_KG_MUI] = kgReg(mui);
+  for (int i = 0; i < 8; i++) reg[R_CELL + i] = kgReg(kg[i]);
 }
 
 static void xuLyLenh() {
@@ -211,7 +213,7 @@ static void lenhTinh(int t) {
 static void lenhIn() {
   for (int i = 0; i < 8; i++)
     Serial.printf("O%d: %6.2f kg  he so %8.0f%s\n", i, kg[i], heSo[i], hong[i] ? "  HONG" : "");
-  Serial.print("Thanh ghi 0-10:");
+  Serial.print("Thanh ghi 0-18:");
   for (int i = 0; i < N_REG; i++) Serial.printf(" %u", reg[i]);
   Serial.println();
 }

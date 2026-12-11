@@ -29,7 +29,7 @@ if a.tare:
 
 ok = loi = 0
 while True:
-    r = mb.read_holding_registers(0, count=11, device_id=a.dia_chi)
+    r = mb.read_holding_registers(0, count=19, device_id=a.dia_chi)
     if r.isError():
         loi += 1
         print(f"khong tra loi ({ok} ok, {loi} loi)")
@@ -39,4 +39,5 @@ while True:
         print(f"trai {g[0]/10:5.1f} kg  phai {g[1]/10:5.1f} kg  trang thai {g[2]}  loi {g[3]:03b}  "
               f"nhip {g[4]:5d}  %trai {g[5]/10:5.1f}  CoP truoc-sau {co_dau(g[6]):5d}  "
               f"trai-phai {co_dau(g[7]):5d}  got {g[8]/10:5.1f}  mui {g[9]/10:5.1f}  ({ok} ok, {loi} loi)")
+        print("  S1-S8 (kg): " + "  ".join(f"{x/10:5.1f}" for x in g[11:19]))
     time.sleep(1)
